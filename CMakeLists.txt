@@ -19,6 +19,13 @@ if(MSVC)
     add_definitions(-DUNICODE -D_UNICODE)
 endif()
 
+# 构建类型（Debug / Release）说明：
+# - 多配置生成器（Visual Studio）：CMAKE_BUILD_TYPE 不生效，实际类型由编译期
+#   `cmake --build <dir> --config Release|Debug` 决定，一套工程文件可出多种。
+# - 单配置生成器（Ninja / Makefile）：配置期由 CMAKE_BUILD_TYPE 固定，一次只出一种。
+# 下面的默认 Release 仅对单配置生成器兜底；CI 与本机按需显式传
+# -DCMAKE_BUILD_TYPE=...（单配置）或 --config ...（多配置）。
+# 注意 CRT 匹配：Debug 用 /MDd 配 Qt Debug 库，Release 用 /MD 配 Qt Release 库，不混用。
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
