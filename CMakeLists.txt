@@ -44,6 +44,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 # 单元测试开关：默认关闭，CI 或本地调试时传 -DBUILD_TESTING=ON 打开
 option(BUILD_TESTING "Build unit tests" OFF)
 
+add_subdirectory(shared)
 add_subdirectory(device_simulator)
 add_subdirectory(platform_server)
 add_subdirectory(monitor_client)

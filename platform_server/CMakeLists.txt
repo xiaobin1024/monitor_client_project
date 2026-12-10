@@ -3,8 +3,6 @@ add_executable(platform_server
     src/main.cpp
 )
 
-target_include_directories(platform_server PRIVATE
-    ${CMAKE_SOURCE_DIR}/shared
-)
+target_link_libraries(platform_server PRIVATE monitor_shared)
 
 # 后续模块开发按需链接：Qt6::Network Qt6::Sql Threads::Threads

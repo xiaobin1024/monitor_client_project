@@ -3,8 +3,6 @@ add_executable(device_simulator
     src/main.cpp
 )
 
-target_include_directories(device_simulator PRIVATE
-    ${CMAKE_SOURCE_DIR}/shared
-)
+target_link_libraries(device_simulator PRIVATE monitor_shared)
 
 # 后续模块开发按需链接：Qt6::Network Qt6::Multimedia
