@@ -1,0 +1,73 @@
+# Build output
+build/
+build_ci/
+build_debug*/
+dist/
+out/
+cmake-build-*/
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+CTestTestfile.cmake
+install_manifest.txt
+compile_commands.json
+_deps/
+
+# vcpkg / local dependency installs
+vcpkg_installed/
+.vcpkg/
+**/vcpkg/
+
+# Compiled binaries and objects
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dll
+*.dylib
+*.exe
+*.out
+*.app
+*.pdb
+*.ilk
+*.exp
+
+# Runtime databases / recordings
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.mkv
+*.mp4
+*.mjpeg
+
+# Logs
+logs/
+*.log
+
+# IDE / editor
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.pro.user
+*.qbs.user
+*.autosave
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local secrets / machine-specific config (never commit)
+*.secret
+*.key
+config.local.*
