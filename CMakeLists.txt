@@ -51,5 +51,5 @@ add_subdirectory(monitor_client)
 
 if(BUILD_TESTING)
     enable_testing()
-    # tests/ 目录随模块开发补充
+    add_subdirectory(tests)
 endif()

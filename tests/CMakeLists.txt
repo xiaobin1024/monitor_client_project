@@ -1,0 +1,79 @@
+# ============================================================================
+# 测试套件（GoogleTest + CTest）
+#
+# 仅在顶层 -DBUILD_TESTING=ON 时由 add_subdirectory(tests) 引入。
+# 组织方式：
+#   - 每个测试源文件编译为独立可执行文件，避免一个文件符号冲突拖垮全部用例；
+#   - 链接主工程静态库 monitor_shared，直接覆盖真实代码，不复制被测逻辑；
+#   - 通过 add_test() 注册到 CTest，ctest --output-on-failure 一次跑完；
+#   - gtest/gmock 为动态库，POST_BUILD 把运行时 DLL 拷到 exe 目录，
+#     保证 ctest 子进程与手动双击均可运行（CTest 不继承 IDE 的 PATH）。
+# ============================================================================
+
+# ---------- 定位 GTest CONFIG 包 ----------
+# 配了 vcpkg 工具链（CMAKE_TOOLCHAIN_FILE）时前缀路径自动可见；
+# 这里再按 VCPKG_ROOT / 本机已知路径兜底设置 GTest_DIR，保证本地可直接配置。
+if(NOT GTest_DIR)
+    if(DEFINED ENV{VCPKG_ROOT})
+        set(_vcpkg_root "$ENV{VCPKG_ROOT}")
+    elseif(EXISTS "D:/Projects/gettest/vcpkg/scripts/buildsystems/vcpkg.cmake")
+        set(_vcpkg_root "D:/Projects/gettest/vcpkg")
+    endif()
+    if(_vcpkg_root)
+        set(GTest_DIR "${_vcpkg_root}/installed/x64-windows/share/gtest"
+            CACHE PATH "GTest CONFIG package dir")
+    endif()
+endif()
+
+find_package(GTest CONFIG REQUIRED)
+
+# 测试产物统一输出目录
+set(TEST_OUTPUT_DIR "${CMAKE_BINARY_DIR}/bin/tests")
+
+# ---------- 测试用例清单（相对 tests/ 目录，不含 .cpp） ----------
+# 后续新增用例：在对应目录放 .cpp 后，把相对路径加到这里即可。
+set(TEST_TARGETS
+    unit/tst_crc16
+    unit/tst_codec
+    unit/tst_sequence
+    protocol/tst_frame_codec
+    protocol/tst_command_code
+)
+
+foreach(rel ${TEST_TARGETS})
+    set(test_src "${CMAKE_CURRENT_SOURCE_DIR}/${rel}.cpp")
+    get_filename_component(test_name "${rel}" NAME)
+    set(test_target "test_${test_name}")
+
+    if(NOT EXISTS "${test_src}")
+        message(WARNING "跳过不存在的测试文件: ${rel}.cpp")
+        continue()
+    endif()
+
+    add_executable(${test_target} "${test_src}")
+    target_link_libraries(${test_target} PRIVATE
+        monitor_shared
+        GTest::gtest
+        GTest::gtest_main
+    )
+    # gmock 仅在被引用时再链接，避免无用依赖（本批用例暂未使用）。
+
+    set_target_properties(${test_target} PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    )
+
+    # 部署 gtest/gmock 运行时 DLL（按当前构建类型自动取 Release/Debug）。
+    add_custom_command(TARGET ${test_target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_RUNTIME_DLLS:${test_target}>
+                "$<TARGET_FILE_DIR:${test_target}>"
+        COMMAND_EXPAND_LISTS
+        VERBATIM)
+
+    add_test(NAME "${rel}"
+             COMMAND ${test_target}
+             WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+    set_tests_properties("${rel}" PROPERTIES TIMEOUT 60)
+endforeach()
+
+message(STATUS "已注册 ${TEST_TARGETS} 个测试目标（缺失文件已跳过）")
