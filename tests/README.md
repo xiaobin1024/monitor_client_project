@@ -11,6 +11,7 @@
 | `protocol/` | `TC-PROTO` | 帧字节层：成帧拆包、粘包半包、校验丢弃、命令码 | 已落地 |
 | `integration/` | `TC-INT` | 单进程内模块协作，对端 mock / 桩 socket | 占位，随业务模块补 |
 | `e2e/` | `TC-E2E` | 本机三进程主流程闭环 | 占位，全链路贯通后补 |
+| `manual/` | `TC-EX` / `TC-THREAD` | 外设相关本机手工测试，开关默认 `OFF`，不注册 CTest、不进 CI | 摄像头源 |
 
 ## 二、当前用例清单
 
@@ -22,6 +23,14 @@
 | `unit/tst_virtual_source.cpp` | TC-UT | 虚拟帧源：尺寸格式、源类型、就绪态翻转、序号自增、通道配色取模、帧独立副本、运行时改色（离屏 Qt Gui） |
 | `protocol/tst_frame_codec.cpp` | TC-PROTO | 编解码往返字段与载荷一致；粘包两帧连取；半包分段等待；篡改载荷丢弃计数；前导残字节魔数定位；空载荷；版本不符丢弃；超长载荷长度保留缓冲不崩溃 |
 | `protocol/tst_command_code.cpp` | TC-PROTO | 18 个命令码数值与契约一致；段内编号不重复 |
+
+### 手工验证（不注册 CTest）
+
+| 文件 / 文档 | 层级 | 覆盖点 |
+|---|---|---|
+| `manual/tst_camera_source.cpp` | TC-EX / TC-THREAD | 摄像头源初始态、枚举只读、真实取帧、未启动生命周期安全、无设备 / 占用降级、帧独立性；`BUILD_CAMERA_TESTS=ON` 才编译，不 `add_test`，环境不满足 `GTEST_SKIP` |
+| `docs/camera_source_手工验证.md` | TC-EX / TC-THREAD | 摄像头枚举、取帧、打开 / 中途出错 / 占用不可用自动降级虚拟源、停止释放、帧独立性；依赖本机外设，以本机手工走查为准 |
+| `docs/camera_source_测试报告.md` | TC-EX / TC-THREAD | 本机实跑结果汇总（通过 / 跳过 / 失败）、逐条用例、缺后端插件根因与覆盖边界 |
 
 ## 三、如何运行
 
@@ -65,6 +74,7 @@ ctest --test-dir build -C Release -R unit --output-on-failure
 
 - 业务结构体（`Device/Record/Alert/Config`）↔ 载荷字节的转换函数尚未实现，相关往返用例待载荷层补齐后补；
 - 采集端 / 平台 / 客户端业务模块、mock socket、三进程联合、多线程与异常稳定性用例，随对应阶段开发补充；
+- `CameraSource` 摄像头骨架已编译通过；真实取帧与降级路径依赖本机外设，测试源码在 `manual/`，由 `BUILD_CAMERA_TESTS`（默认 `OFF`）控制编译，不注册 CTest、不进 CI，按 `docs/camera_source_手工验证.md` 本机走查；CMake `POST_BUILD` 自动部署 windows 平台插件与 Multimedia 后端插件（`windowsmediaplugin.dll`），缺后端插件会枚举为空且不弹权限框；
 - 跨网（阶段 2）、多设备（阶段 3）场景按 `docs/测试计划.md` 以手工记录为主，不纳入 CI。
 
 ## 五、新增用例约定

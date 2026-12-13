@@ -128,3 +128,68 @@ add_test(NAME "unit/tst_virtual_source"
          COMMAND test_tst_virtual_source
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("unit/tst_virtual_source" PROPERTIES TIMEOUT 60)
+
+# ============================================================================
+# 摄像头源本机手工测试（外设相关）
+#
+# 默认 OFF：不编译、不注册 CTest，CI 跑 ctest 不会执行。
+# 本机需要时显式开启：
+#   cmake -S . -B build -DBUILD_CAMERA_TESTS=ON -DCMAKE_TOOLCHAIN_FILE=...
+# 编译目标 test_tst_camera_source；刻意不调用 add_test()，故不进 CTest 注册表。
+# ============================================================================
+option(BUILD_CAMERA_TESTS "Build CameraSource manual tests (camera-dependent; NOT registered to CTest/CI)" OFF)
+
+if(BUILD_CAMERA_TESTS)
+    find_package(Qt6 REQUIRED COMPONENTS Multimedia)
+
+    add_executable(test_tst_camera_source
+        "${CMAKE_CURRENT_SOURCE_DIR}/manual/tst_camera_source.cpp"
+        "${CMAKE_SOURCE_DIR}/device_simulator/src/camera_source.cpp"
+        "${CMAKE_SOURCE_DIR}/device_simulator/src/virtual_source.cpp"
+        "${CMAKE_SOURCE_DIR}/device_simulator/include/device_simulator/camera_source.h"
+    )
+
+    target_include_directories(test_tst_camera_source PRIVATE
+        "${CMAKE_SOURCE_DIR}/device_simulator/include"
+    )
+
+    target_link_libraries(test_tst_camera_source PRIVATE
+        monitor_shared
+        Qt6::Gui
+        Qt6::Multimedia
+        GTest::gtest
+    )
+
+    set_target_properties(test_tst_camera_source PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+        AUTOMOC ON
+    )
+
+    add_custom_command(TARGET test_tst_camera_source POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_RUNTIME_DLLS:test_tst_camera_source>
+                "$<TARGET_FILE_DIR:test_tst_camera_source>"
+        COMMAND_EXPAND_LISTS
+        VERBATIM)
+
+    # 平台插件：摄像头测试走默认 windows 平台（offscreen 无头平台枚举不到设备）。
+    add_custom_command(TARGET test_tst_camera_source POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_FILE_DIR:test_tst_camera_source>/platforms"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${_qt6_prefix}/plugins/platforms/qwindows.dll"
+                "$<TARGET_FILE_DIR:test_tst_camera_source>/platforms/"
+        VERBATIM)
+
+    # Multimedia 后端插件：缺它则无可用后端，videoInputs 枚举为空（Release 口径；
+    # Debug 插件名 qwindowsd.dll / windowsmediaplugind.dll 待补）。
+    add_custom_command(TARGET test_tst_camera_source POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_FILE_DIR:test_tst_camera_source>/multimedia"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${_qt6_prefix}/plugins/multimedia/windowsmediaplugin.dll"
+                "$<TARGET_FILE_DIR:test_tst_camera_source>/multimedia/"
+        VERBATIM)
+
+    message(STATUS "摄像头源本机手工测试已启用：test_tst_camera_source（未注册 CTest，不进 CI）")
+endif()
