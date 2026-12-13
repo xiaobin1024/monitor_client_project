@@ -30,7 +30,7 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-# Qt 6.6.3（msvc2019_64）前缀路径；骨架阶段不链接 Qt，后续模块开发按需 find_package。
+# Qt 6.6.3（msvc2019_64）前缀路径；仅采集端 / 客户端按需链接 Qt，平台服务保持纯标准库。
 # 若本机 Qt 安装位置不同，可通过 -DCMAKE_PREFIX_PATH=... 覆盖。
 if(NOT CMAKE_PREFIX_PATH)
     set(CMAKE_PREFIX_PATH "D:/qt/6.6.3/msvc2019_64" CACHE PATH "Qt prefix path" FORCE)
