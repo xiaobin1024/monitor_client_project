@@ -27,6 +27,9 @@ endif()
 
 find_package(GTest CONFIG REQUIRED)
 
+# 采集端帧源测试依赖 Qt6::Gui（QImage / QPainter / QColor）；与采集端口径一致。
+find_package(Qt6 REQUIRED COMPONENTS Gui)
+
 # 测试产物统一输出目录
 set(TEST_OUTPUT_DIR "${CMAKE_BINARY_DIR}/bin/tests")
 
@@ -77,3 +80,51 @@ foreach(rel ${TEST_TARGETS})
 endforeach()
 
 message(STATUS "已注册 ${TEST_TARGETS} 个测试目标（缺失文件已跳过）")
+
+# ---------- 采集端帧源测试（依赖 Qt6::Gui，需编入被测源码） ----------
+# 与上面纯标准库用例分开：被测源码 virtual_source.cpp 直接编入本目标，
+# 不复制被测逻辑；头文件经 device_simulator/include 引入。
+add_executable(test_tst_virtual_source
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/tst_virtual_source.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/virtual_source.cpp"
+)
+
+target_include_directories(test_tst_virtual_source PRIVATE
+    "${CMAKE_SOURCE_DIR}/device_simulator/include"
+)
+
+target_link_libraries(test_tst_virtual_source PRIVATE
+    monitor_shared
+    Qt6::Gui
+    GTest::gtest
+)
+
+set_target_properties(test_tst_virtual_source PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+)
+
+# 定位 Qt 安装前缀，部署离屏平台插件到测试 exe 目录（offscreen 平台，不弹窗）。
+# Debug 插件名为 qoffscreend.dll，接入 Debug 构建时按需补充。
+get_target_property(_qt6_gui_loc Qt6::Gui LOCATION)
+get_filename_component(_qt6_bin_dir "${_qt6_gui_loc}" DIRECTORY)
+get_filename_component(_qt6_prefix "${_qt6_bin_dir}" DIRECTORY)
+
+add_custom_command(TARGET test_tst_virtual_source POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_virtual_source>
+            "$<TARGET_FILE_DIR:test_tst_virtual_source>"
+    COMMAND_EXPAND_LISTS
+    VERBATIM)
+
+add_custom_command(TARGET test_tst_virtual_source POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:test_tst_virtual_source>/platforms"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_qt6_prefix}/plugins/platforms/qoffscreen.dll"
+            "$<TARGET_FILE_DIR:test_tst_virtual_source>/platforms/"
+    VERBATIM)
+
+add_test(NAME "unit/tst_virtual_source"
+         COMMAND test_tst_virtual_source
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("unit/tst_virtual_source" PROPERTIES TIMEOUT 60)

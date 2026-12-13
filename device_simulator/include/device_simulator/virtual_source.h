@@ -27,6 +27,9 @@ public:
     void setFps(std::uint16_t fps);
     void setChannelColor(std::uint8_t channel, const QColor& color);
 
+    // 只读访问器：供单测与调试观察当前帧序号，不参与业务逻辑
+    std::uint64_t frameIndex() const { return m_frameIndex; }
+
 private:
     std::uint32_t m_deviceId   = 0;
     std::uint8_t  m_channel    = 0;
