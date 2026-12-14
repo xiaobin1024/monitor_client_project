@@ -22,7 +22,7 @@
 
 | 范围 | 测试目标 / 用例数 | 通过 | 失败 | 通过率 |
 |---|---|---|---|---|
-| 本次新增 `test_tst_reporter` | 6 个 gtest 用例 | 6 | 0 | 100% |
+| 本次新增 `test_tst_reporter` | 10 个 gtest 用例 | 10 | 0 | 100% |
 | 全量 CTest 回归 | 9 个测试目标 | 9 | 0 | 100% |
 
 全量回归明细（CTest）：
@@ -36,7 +36,7 @@
 6/9  protocol/tst_payload_codec ... Passed
 7/9  unit/tst_virtual_source ....... Passed
 8/9  unit/tst_device_manager ....... Passed
-9/9  integration/tst_reporter ...... Passed (6.46 sec)
+9/9  integration/tst_reporter ...... Passed (7.72 sec)
 100% tests passed, 0 tests failed out of 9
 ```
 
@@ -50,6 +50,10 @@
 | TC-INT-RP-004 | `RegisterFrameHeaderAndPayloadMatch` | 通过 | 帧头 deviceId=2001、channel=3、seq≥1；载荷 `parseDevice` 成功，设备名 / fps / 源类型与录入一致 |
 | TC-INT-RP-005 | `HeartbeatArrivesAfterRegistered` | 通过 | 注册成功后首帧心跳在 6s 窗口内到达；命令码 Heartbeat、帧头 deviceId=2001；载荷 `parseHeartbeat` 成功，fps 与录入一致 |
 | TC-INT-RP-006 | `ReconnectAfterDropClearsStaleHalfFrame` | 通过 | 注入半包后断线，重连自动重注册帧命令码 / deviceId 正确，注册应答 Ok；旧残字节未污染新连接解析 |
+| TC-INT-RP-007 | `FrameReportUpstream` | 通过 | 命令码 FrameReport；帧头 deviceId/channel 正确；载荷回解时间戳、帧序号、64 字节帧数据与入参一致 |
+| TC-INT-RP-008 | `SegmentReportUpstream` | 通过 | 命令码 SegmentReport；载荷 recordId/起止时间/文件路径/30 帧数与入参一致 |
+| TC-INT-RP-009 | `AlertReportUpstream` | 通过 | 命令码 AlertReport；载荷 alarmId/类型/级别/时间戳/状态/描述与入参一致 |
+| TC-INT-RP-010 | `UpstreamBlockedBeforeRegistered` | 通过 | 未注册态三类上行均被门禁拦截，桩侧窗口内无任何上行帧 |
 
 ## 四、过程中发现并修复的问题
 
@@ -65,9 +69,9 @@
 
 - 断线后拆包缓冲 / 配对 seq / 旧设备号复位已由 RP-006 覆盖；固定 2s 自动重连定时器的触发时序、断网恢复后的自动重注册全过程，随下一批 `TC-INT` 补；
 - `CmdPush` 下行解析、`configReceived` / `commandReceived` 信号分发与 `CmdAck` 应答：步骤 5 落地后补；
-- 帧 / 片段 / 告警上行组帧与 `alertSent` 回包：步骤 4 落地后补；
+- 帧 / 片段 / 告警上行组帧已由 RP-007～009 覆盖；告警 `alertSent(alarmId, ok)` 结果回包待平台告警 ACK 配对后补；
 - 心跳超时离线判定：属平台侧职责，不在本类覆盖。
 
 ## 六、结论
 
-`Reporter` 本批约定的本地回环连接、注册成功 / 拒绝往返、帧头与载荷字段校验、成功后周期心跳到达、断线复位后重连解析全部验证通过；既有 shared / 帧源 / 协议 / DeviceManager 用例无回归。测试可随一键脚本 `scripts/run_tests.ps1` 复跑。
+`Reporter` 本批约定的本地回环连接、注册成功 / 拒绝往返、帧头与载荷字段校验、成功后周期心跳到达、断线复位后重连解析、帧 / 片段 / 告警上行组帧与未注册门禁全部验证通过；既有 shared / 帧源 / 协议 / DeviceManager 用例无回归。测试可随一键脚本 `scripts/run_tests.ps1` 复跑。

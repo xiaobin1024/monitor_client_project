@@ -2,8 +2,10 @@
 //
 // 进程内起一个 QTcpServer 桩（监听 127.0.0.1:0，系统分配端口），桩侧用
 // FrameReassembler 拆包并缓存完整帧，按用例回注册应答；Reporter 与桩经回环
-// socket 通信。覆盖：连接建立、注册成功往返、注册被拒不启心跳、帧头/载荷字段、
-// 成功后周期心跳到达。断线重连、CmdPush 解析与上行上报留后续批次。
+// socket 通信。覆盖：连接建立、注册成功/拒绝往返、帧头/载荷字段、周期心跳、
+// 断线半包复位重连、帧/片段/告警上行组帧与未注册门禁。CmdPush 下行解析与
+// 告警 ACK 回包留后续批次。
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <vector>
@@ -160,6 +162,49 @@ Device makeDevice(std::uint32_t deviceId, std::uint8_t channel, std::uint16_t fp
     d.lastHeartbeat = 0;
     d.alarmFlag = 0;
     return d;
+}
+
+Record makeRecord()
+{
+    Record r;
+    r.recordId = 7;
+    r.deviceId = 2001;
+    r.channel = 3;
+    r.startTs = 1734153600000ull;
+    r.endTs = 1734153660000ull;
+    r.filePath = "seg_7.mp4";
+    r.frameCount = 30;
+    return r;
+}
+
+Alert makeAlert()
+{
+    Alert a;
+    a.alarmId = 9;
+    a.deviceId = 2001;
+    a.channel = 3;
+    a.type = AlertType::Detect;
+    a.level = AlertLevel::High;
+    a.timestamp = 1734153600999ull;
+    a.status = AlertStatus::Pending;
+    a.message = "越限告警";
+    return a;
+}
+
+// 连接桩并完成注册，使 Reporter 进入 Registered 态。
+void connectAndRegister(LoopbackStub& stub, Reporter& reporter, const Device& d)
+{
+    QSignalSpy connSpy(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+    ASSERT_TRUE(connSpy.wait(3000));
+    ASSERT_TRUE(stub.waitForPeer(std::chrono::milliseconds(3000)));
+
+    reporter.registerDevice(d);
+    const auto reg = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(reg.size(), 1u);
+    stub.sendRegisterAck(d.deviceId, static_cast<std::uint8_t>(ResultCode::Ok));
+    QSignalSpy regSpy(&reporter, &Reporter::registered);
+    ASSERT_TRUE(regSpy.wait(3000));
 }
 
 } // namespace
@@ -350,6 +395,123 @@ TEST(Reporter, ReconnectAfterDropClearsStaleHalfFrame)
     ASSERT_TRUE(regSpy2.wait(3000));
     EXPECT_EQ(regSpy2.takeFirst().at(1).toUInt(),
               static_cast<std::uint64_t>(ResultCode::Ok));
+}
+
+// TC-INT-RP-007：帧上报组帧与载荷往返一致
+TEST(Reporter, FrameReportUpstream)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    const Device d = makeDevice(2001, 3, 15);
+    connectAndRegister(stub, reporter, d);
+
+    const QByteArray jpeg(64, char(0xAB));
+    const qint64 ts = 1734153600123;
+    reporter.sendFrame(2001, 3, jpeg, ts, 42);
+
+    const auto frames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(frames.size(), 1u);
+    EXPECT_EQ(frames[0].cmd, static_cast<std::uint16_t>(Cmd::FrameReport));
+    EXPECT_EQ(frames[0].deviceId, 2001u);
+    EXPECT_EQ(frames[0].channel, 3u);
+
+    Reader reader(frames[0].payload.data(), frames[0].payload.size());
+    std::uint64_t outTs = 0;
+    std::uint32_t outFrameSeq = 0;
+    std::vector<std::uint8_t> outData;
+    ASSERT_TRUE(parseFramePayload(reader, outTs, outFrameSeq, outData));
+    EXPECT_EQ(outTs, static_cast<std::uint64_t>(ts));
+    EXPECT_EQ(outFrameSeq, 42u);
+    ASSERT_EQ(outData.size(), 64u);
+    EXPECT_TRUE(std::all_of(outData.begin(), outData.end(),
+                            [](std::uint8_t b) { return b == 0xAB; }));
+}
+
+// TC-INT-RP-008：片段索引上报组帧与载荷往返一致
+TEST(Reporter, SegmentReportUpstream)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    const Device d = makeDevice(2001, 3, 15);
+    connectAndRegister(stub, reporter, d);
+
+    const Record rec = makeRecord();
+    reporter.sendSegment(2001, 3, rec);
+
+    const auto frames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(frames.size(), 1u);
+    EXPECT_EQ(frames[0].cmd, static_cast<std::uint16_t>(Cmd::SegmentReport));
+    EXPECT_EQ(frames[0].deviceId, 2001u);
+    EXPECT_EQ(frames[0].channel, 3u);
+
+    Reader reader(frames[0].payload.data(), frames[0].payload.size());
+    Record out;
+    ASSERT_TRUE(parseRecord(reader, out));
+    EXPECT_EQ(out.recordId, rec.recordId);
+    EXPECT_EQ(out.deviceId, rec.deviceId);
+    EXPECT_EQ(out.channel, rec.channel);
+    EXPECT_EQ(out.startTs, rec.startTs);
+    EXPECT_EQ(out.endTs, rec.endTs);
+    EXPECT_EQ(out.filePath, rec.filePath);
+    EXPECT_EQ(out.frameCount, rec.frameCount);
+}
+
+// TC-INT-RP-009：告警上报组帧与载荷往返一致
+TEST(Reporter, AlertReportUpstream)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    const Device d = makeDevice(2001, 3, 15);
+    connectAndRegister(stub, reporter, d);
+
+    const Alert alert = makeAlert();
+    reporter.sendAlert(alert);
+
+    const auto frames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(frames.size(), 1u);
+    EXPECT_EQ(frames[0].cmd, static_cast<std::uint16_t>(Cmd::AlertReport));
+    EXPECT_EQ(frames[0].deviceId, 2001u);
+    EXPECT_EQ(frames[0].channel, 3u);
+
+    Reader reader(frames[0].payload.data(), frames[0].payload.size());
+    Alert out;
+    ASSERT_TRUE(parseAlert(reader, out));
+    EXPECT_EQ(out.alarmId, alert.alarmId);
+    EXPECT_EQ(out.deviceId, alert.deviceId);
+    EXPECT_EQ(out.channel, alert.channel);
+    EXPECT_EQ(out.type, alert.type);
+    EXPECT_EQ(out.level, alert.level);
+    EXPECT_EQ(out.timestamp, alert.timestamp);
+    EXPECT_EQ(out.status, alert.status);
+    EXPECT_EQ(out.message, alert.message);
+}
+
+// TC-INT-RP-010：未注册态上行被门禁拦截，不发出任何帧
+TEST(Reporter, UpstreamBlockedBeforeRegistered)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    QSignalSpy connSpy(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+    ASSERT_TRUE(connSpy.wait(3000));
+    ASSERT_TRUE(stub.waitForPeer(std::chrono::milliseconds(3000)));
+
+    // 不注册、不收 Ack：处于 Connected 态，三类上行都应被门禁拦下。
+    const QByteArray jpeg(16, char(0x11));
+    reporter.sendFrame(2001, 3, jpeg, 1734153600123, 1);
+    reporter.sendSegment(2001, 3, makeRecord());
+    reporter.sendAlert(makeAlert());
+
+    const auto frames = stub.takeFrames(std::chrono::milliseconds(1200));
+    EXPECT_TRUE(frames.empty());
 }
 
 int main(int argc, char** argv)
