@@ -79,21 +79,46 @@ void Reporter::sendHeartbeat()
             m_sequence.next(), payload);
 }
 
-void Reporter::sendFrame(quint32 /*deviceId*/, quint8 /*channel*/,
-                         const QByteArray& /*jpegBytes*/, qint64 /*ts*/, quint32 /*seq*/)
+void Reporter::sendFrame(quint32 deviceId, quint8 channel, const QByteArray& jpegBytes,
+                         qint64 ts, quint32 seq)
 {
-    // TODO 步骤 4：serializeFramePayload 组帧后走 sendRaw(FrameReport)。
+    if (m_state != State::Registered) {
+        return;
+    }
+    const auto payload = monitor::serializeFramePayload(
+        static_cast<std::uint64_t>(ts), seq,
+        reinterpret_cast<const std::uint8_t*>(jpegBytes.constData()),
+        static_cast<std::size_t>(jpegBytes.size()));
+    if (payload.empty()) {
+        return; // 帧长越上限，序列化已拒绝，不组帧
+    }
+    sendRaw(monitor::Cmd::FrameReport, deviceId, channel, m_sequence.next(), payload);
 }
 
-void Reporter::sendSegment(quint32 /*deviceId*/, quint8 /*channel*/,
-                           const monitor::Record& /*record*/)
+void Reporter::sendSegment(quint32 deviceId, quint8 channel, const monitor::Record& record)
 {
-    // TODO 步骤 4：serializeRecord 组帧后走 sendRaw(SegmentReport)。
+    if (m_state != State::Registered) {
+        return;
+    }
+    const auto payload = monitor::serializeRecord(record);
+    if (payload.empty()) {
+        return;
+    }
+    sendRaw(monitor::Cmd::SegmentReport, deviceId, channel, m_sequence.next(), payload);
 }
 
-void Reporter::sendAlert(const monitor::Alert& /*alert*/)
+void Reporter::sendAlert(const monitor::Alert& alert)
 {
-    // TODO 步骤 4：serializeAlert 组帧后走 sendRaw(AlertReport)，回包回 alertSent。
+    if (m_state != State::Registered) {
+        return;
+    }
+    const auto payload = monitor::serializeAlert(alert);
+    if (payload.empty()) {
+        return;
+    }
+    sendRaw(monitor::Cmd::AlertReport, alert.deviceId, alert.channel,
+            m_sequence.next(), payload);
+    // TODO 步骤 5：平台告警 ACK 回包配对后，按结果发 alertSent(alarmId, ok)。
 }
 
 void Reporter::ackCommand(quint32 seq, quint8 resultCode, const QString& message)
