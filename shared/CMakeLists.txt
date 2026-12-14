@@ -5,6 +5,7 @@ add_library(monitor_shared STATIC
     src/Codec.cpp
     src/FrameCodec.cpp
     src/Sequence.cpp
+    src/PayloadCodec.cpp
 )
 
 target_include_directories(monitor_shared PUBLIC

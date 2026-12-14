@@ -41,6 +41,7 @@ set(TEST_TARGETS
     unit/tst_sequence
     protocol/tst_frame_codec
     protocol/tst_command_code
+    protocol/tst_payload_codec
 )
 
 foreach(rel ${TEST_TARGETS})
