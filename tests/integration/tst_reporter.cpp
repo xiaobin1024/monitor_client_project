@@ -1,0 +1,270 @@
+// TC-INT：Reporter 本地回环集成测试
+//
+// 进程内起一个 QTcpServer 桩（监听 127.0.0.1:0，系统分配端口），桩侧用
+// FrameReassembler 拆包并缓存完整帧，按用例回注册应答；Reporter 与桩经回环
+// socket 通信。覆盖：连接建立、注册成功往返、注册被拒不启心跳、帧头/载荷字段、
+// 成功后周期心跳到达。断线重连、CmdPush 解析与上行上报留后续批次。
+#include <chrono>
+#include <cstdint>
+#include <vector>
+
+#include <gtest/gtest.h>
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QHostAddress>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+
+#include "device_simulator/reporter.h"
+#include "monitor/CommandCode.h"
+#include "monitor/FrameCodec.h"
+#include "monitor/PayloadCodec.h"
+#include "monitor/ProtocolConfig.h"
+#include "monitor/ProtocolDefs.h"
+
+using namespace monitor;
+using devsim::Reporter;
+
+namespace {
+
+// 本地回环桩对端：拆包缓存上行帧，按需回注册应答。
+class LoopbackStub : public QObject {
+    Q_OBJECT
+public:
+    explicit LoopbackStub(QObject* parent = nullptr) : QObject(parent)
+    {
+        server_ = new QTcpServer(this);
+        connect(server_, &QTcpServer::newConnection, this, &LoopbackStub::onNewConnection);
+    }
+
+    bool listen() { return server_->listen(QHostAddress::LocalHost, 0); }
+    quint16 port() const { return server_->serverPort(); }
+    bool hasPeer() const { return peer_ != nullptr; }
+
+    // 取走缓存帧；缓冲为空时阻塞到首帧到达或超时，返回当前缓存拷贝并清空。
+    std::vector<DecodedFrame> takeFrames(std::chrono::milliseconds timeout)
+    {
+        QEventLoop loop;
+        QTimer timer;
+        timer.setSingleShot(true);
+        connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+        connect(this, &LoopbackStub::frameArrived, &loop, &QEventLoop::quit);
+        timer.start(static_cast<int>(timeout.count()));
+        if (frames_.empty()) {
+            loop.exec();
+        }
+        auto out = std::move(frames_);
+        frames_.clear();
+        return out;
+    }
+
+    void sendRegisterAck(quint32 deviceId, std::uint8_t resultCode)
+    {
+        if (!peer_) {
+            return;
+        }
+        const auto payload = serializeRegisterAck(deviceId, resultCode);
+        const auto frame = encodeFrame(static_cast<std::uint16_t>(Cmd::RegisterAck),
+                                       deviceId, 0, lastReqSeq_, payload);
+        peer_->write(reinterpret_cast<const char*>(frame.data()),
+                     static_cast<qint64>(frame.size()));
+        peer_->flush();
+    }
+
+private slots:
+    void onNewConnection()
+    {
+        peer_ = server_->nextPendingConnection();
+        connect(peer_, &QTcpSocket::readyRead, this, &LoopbackStub::onReadyRead);
+    }
+
+    void onReadyRead()
+    {
+        const QByteArray data = peer_->readAll();
+        if (data.isEmpty()) {
+            return;
+        }
+        reassembler_.feed(reinterpret_cast<const std::uint8_t*>(data.constData()),
+                          static_cast<std::size_t>(data.size()));
+        DecodedFrame frame;
+        while (reassembler_.pollFrame(frame)) {
+            lastReqSeq_ = frame.seq;
+            frames_.push_back(frame);
+        }
+        emit frameArrived();
+    }
+
+signals:
+    void frameArrived();
+
+private:
+    QTcpServer*               server_ = nullptr;
+    QTcpSocket*               peer_ = nullptr;
+    FrameReassembler          reassembler_;
+    std::vector<DecodedFrame> frames_;
+    std::uint32_t             lastReqSeq_ = SEQ_INVALID;
+};
+
+Device makeDevice(std::uint32_t deviceId, std::uint8_t channel, std::uint16_t fps)
+{
+    Device d;
+    d.deviceId = deviceId;
+    d.name = "测试设备";
+    d.location = "本机回环";
+    d.ip = "127.0.0.1";
+    d.channel = channel;
+    d.status = DeviceStatus::Online;
+    d.fps = fps;
+    d.sourceType = SourceType::Virtual;
+    d.lastHeartbeat = 0;
+    d.alarmFlag = 0;
+    return d;
+}
+
+} // namespace
+
+// TC-INT-RP-001：本地回环连接建立
+TEST(Reporter, ConnectToLocalLoopback)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    QSignalSpy connSpy(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+
+    ASSERT_TRUE(connSpy.wait(3000));
+    EXPECT_TRUE(stub.hasPeer());
+}
+
+// TC-INT-RP-002：注册成功往返
+TEST(Reporter, RegisterSuccessRoundTrip)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    QSignalSpy connSpy(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+    ASSERT_TRUE(connSpy.wait(3000));
+
+    const Device d = makeDevice(2001, 3, 15);
+    reporter.registerDevice(d);
+
+    auto frames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(frames.size(), 1u);
+    EXPECT_EQ(frames[0].cmd, static_cast<std::uint16_t>(Cmd::DeviceRegister));
+
+    stub.sendRegisterAck(2001, static_cast<std::uint8_t>(ResultCode::Ok));
+
+    QSignalSpy regSpy(&reporter, &Reporter::registered);
+    ASSERT_TRUE(regSpy.wait(3000));
+    const auto args = regSpy.takeFirst();
+    EXPECT_EQ(args.at(0).toUInt(), 2001u);
+    EXPECT_EQ(args.at(1).toUInt(), static_cast<std::uint64_t>(ResultCode::Ok));
+}
+
+// TC-INT-RP-003：注册被拒不启心跳
+TEST(Reporter, RegisterRejectedNoHeartbeat)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    QSignalSpy connSpy(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+    ASSERT_TRUE(connSpy.wait(3000));
+
+    const Device d = makeDevice(2002, 1, 10);
+    reporter.registerDevice(d);
+    const auto regFrames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(regFrames.size(), 1u);
+
+    stub.sendRegisterAck(2002, static_cast<std::uint8_t>(ResultCode::NoDevice));
+
+    QSignalSpy regSpy(&reporter, &Reporter::registered);
+    ASSERT_TRUE(regSpy.wait(3000));
+    const auto args = regSpy.takeFirst();
+    EXPECT_EQ(args.at(1).toUInt(), static_cast<std::uint64_t>(ResultCode::NoDevice));
+
+    // 被拒后不进入 Registered：短窗口内桩侧不应收到心跳帧。
+    const auto later = stub.takeFrames(std::chrono::milliseconds(1200));
+    EXPECT_TRUE(later.empty());
+}
+
+// TC-INT-RP-004：注册帧帧头与载荷字段正确
+TEST(Reporter, RegisterFrameHeaderAndPayloadMatch)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    QSignalSpy connSpy(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+    ASSERT_TRUE(connSpy.wait(3000));
+
+    const Device d = makeDevice(2001, 3, 15);
+    reporter.registerDevice(d);
+
+    const auto frames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(frames.size(), 1u);
+    const auto& frame = frames[0];
+
+    EXPECT_EQ(frame.deviceId, 2001u);
+    EXPECT_EQ(frame.channel, 3u);
+    EXPECT_GE(frame.seq, 1u); // 序号从 1 起，跳过 0
+
+    Reader reader(frame.payload.data(), frame.payload.size());
+    Device out;
+    ASSERT_TRUE(parseDevice(reader, out));
+    EXPECT_EQ(out.name, d.name);
+    EXPECT_EQ(out.fps, d.fps);
+    EXPECT_EQ(out.sourceType, d.sourceType);
+}
+
+// TC-INT-RP-005：注册成功后周期心跳到达
+TEST(Reporter, HeartbeatArrivesAfterRegistered)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    QSignalSpy connSpy(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+    ASSERT_TRUE(connSpy.wait(3000));
+
+    const Device d = makeDevice(2001, 3, 15);
+    reporter.registerDevice(d);
+    const auto regFrames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(regFrames.size(), 1u);
+
+    stub.sendRegisterAck(2001, static_cast<std::uint8_t>(ResultCode::Ok));
+    QSignalSpy regSpy(&reporter, &Reporter::registered);
+    ASSERT_TRUE(regSpy.wait(3000));
+
+    const auto hbFrames = stub.takeFrames(std::chrono::milliseconds(6000));
+    ASSERT_FALSE(hbFrames.empty());
+
+    const auto hbIt = std::find_if(hbFrames.begin(), hbFrames.end(),
+                                   [](const DecodedFrame& f) {
+                                       return f.cmd == static_cast<std::uint16_t>(Cmd::Heartbeat);
+                                   });
+    ASSERT_NE(hbIt, hbFrames.end());
+    EXPECT_EQ(hbIt->deviceId, 2001u);
+
+    Reader reader(hbIt->payload.data(), hbIt->payload.size());
+    Device out;
+    ASSERT_TRUE(parseHeartbeat(reader, out));
+    EXPECT_EQ(out.fps, d.fps);
+}
+
+int main(int argc, char** argv)
+{
+    QCoreApplication app(argc, argv);
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}
+
+#include "tst_reporter.moc"

@@ -27,8 +27,8 @@ endif()
 
 find_package(GTest CONFIG REQUIRED)
 
-# 采集端帧源测试依赖 Qt6::Gui（QImage / QPainter / QColor）；与采集端口径一致。
-find_package(Qt6 REQUIRED COMPONENTS Gui)
+# 采集端帧源测试依赖 Qt6::Gui（QImage / QPainter / QColor）；Reporter 回环依赖 Network/Test。
+find_package(Qt6 REQUIRED COMPONENTS Gui Network Test)
 
 # 测试产物统一输出目录
 set(TEST_OUTPUT_DIR "${CMAKE_BINARY_DIR}/bin/tests")
@@ -162,6 +162,43 @@ add_test(NAME "unit/tst_device_manager"
          COMMAND test_tst_device_manager
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("unit/tst_device_manager" PROPERTIES TIMEOUT 60)
+
+# ---------- Reporter 回环集成测试（依赖 Qt6::Core/Network，编入被测源码） ----------
+# 本地 QTcpServer 桩隔离对端；自带 QCoreApplication/main，不链 gtest_main。
+add_executable(test_tst_reporter
+    "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_reporter.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/reporter.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/include/device_simulator/reporter.h"
+)
+
+target_include_directories(test_tst_reporter PRIVATE
+    "${CMAKE_SOURCE_DIR}/device_simulator/include"
+)
+
+target_link_libraries(test_tst_reporter PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    Qt6::Test
+    GTest::gtest
+)
+
+set_target_properties(test_tst_reporter PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_reporter POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_reporter>
+            "$<TARGET_FILE_DIR:test_tst_reporter>"
+    COMMAND_EXPAND_LISTS
+    VERBATIM)
+
+add_test(NAME "integration/tst_reporter"
+         COMMAND test_tst_reporter
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("integration/tst_reporter" PROPERTIES TIMEOUT 60)
 
 # ============================================================================
 # 摄像头源本机手工测试（外设相关）

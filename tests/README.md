@@ -9,7 +9,7 @@
 |---|---|---|---|
 | `unit/` | `TC-UT` | 不依赖网络 / UI 的纯逻辑（CRC、编解码游标、序号） | 已落地 |
 | `protocol/` | `TC-PROTO` | 帧字节层：成帧拆包、粘包半包、校验丢弃、命令码 | 已落地 |
-| `integration/` | `TC-INT` | 单进程内模块协作，对端 mock / 桩 socket | 占位，随业务模块补 |
+| `integration/` | `TC-INT` | 单进程内模块协作，对端 mock / 桩 socket | Reporter 回环已落地，其余随业务模块补 |
 | `e2e/` | `TC-E2E` | 本机三进程主流程闭环 | 占位，全链路贯通后补 |
 | `manual/` | `TC-EX` / `TC-THREAD` | 外设相关本机手工测试，开关默认 `OFF`，不注册 CTest、不进 CI | 摄像头源 |
 
@@ -25,6 +25,7 @@
 | `protocol/tst_frame_codec.cpp` | TC-PROTO | 编解码往返字段与载荷一致；粘包两帧连取；半包分段等待；篡改载荷丢弃计数；前导残字节魔数定位；空载荷；版本不符丢弃；超长载荷长度保留缓冲不崩溃 |
 | `protocol/tst_command_code.cpp` | TC-PROTO | 18 个命令码数值与契约一致；段内编号不重复 |
 | `protocol/tst_payload_codec.cpp` | TC-PROTO | Device/Record/Alert/Config 与心跳/帧/ACK/注册应答载荷往返；截断解析安全；帧长越限保护 |
+| `integration/tst_reporter.cpp` | TC-INT | 本地 QTcpServer 桩回环：连接建立、注册成功/拒绝往返、帧头与载荷字段校验、成功后周期心跳到达 |
 
 ### 手工验证（不注册 CTest）
 
@@ -74,7 +75,7 @@ ctest --test-dir build -C Release -R unit --output-on-failure
 
 ## 四、覆盖边界（本期不计入测试结论）
 
-- 业务结构体（`Device/Record/Alert/Config`）↔ 载荷字节转换已落地，见 `docs/payload_codec_用例.md` 与 `docs/payload_codec_测试报告.md`；Reporter 真实收发链路待集成阶段以 mock 平台回环覆盖；
+- 业务结构体（`Device/Record/Alert/Config`）↔ 载荷字节转换已落地，见 `docs/payload_codec_用例.md` 与 `docs/payload_codec_测试报告.md`；Reporter 连接 / 注册 / 心跳回环已覆盖，见 `docs/reporter_用例.md` 与 `docs/reporter_测试报告.md`；断线重连、CmdPush 解析与上行上报待后续批次补；
 - 采集端 / 平台 / 客户端业务模块、mock socket、三进程联合、多线程与异常稳定性用例，随对应阶段开发补充；
 - `CameraSource` 摄像头骨架已编译通过；真实取帧与降级路径依赖本机外设，测试源码在 `manual/`，由 `BUILD_CAMERA_TESTS`（默认 `OFF`）控制编译，不注册 CTest、不进 CI，按 `docs/camera_source_手工验证.md` 本机走查；CMake `POST_BUILD` 自动部署 windows 平台插件与 Multimedia 后端插件（`windowsmediaplugin.dll`），缺后端插件会枚举为空且不弹权限框；
 - 跨网（阶段 2）、多设备（阶段 3）场景按 `docs/测试计划.md` 以手工记录为主，不纳入 CI。
