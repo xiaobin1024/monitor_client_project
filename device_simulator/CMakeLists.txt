@@ -8,9 +8,11 @@ add_executable(device_simulator
     src/main.cpp
     src/virtual_source.cpp
     src/camera_source.cpp
+    src/device_manager.cpp
     include/device_simulator/iframe_source.h
     include/device_simulator/virtual_source.h
     include/device_simulator/camera_source.h
+    include/device_simulator/device_manager.h
 )
 
 target_include_directories(device_simulator PRIVATE

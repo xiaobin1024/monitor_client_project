@@ -130,6 +130,39 @@ add_test(NAME "unit/tst_virtual_source"
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("unit/tst_virtual_source" PROPERTIES TIMEOUT 60)
 
+# ---------- DeviceManager 设备表（依赖 Qt6::Core 互斥锁，编入被测源码） ----------
+add_executable(test_tst_device_manager
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/tst_device_manager.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/device_manager.cpp"
+)
+
+target_include_directories(test_tst_device_manager PRIVATE
+    "${CMAKE_SOURCE_DIR}/device_simulator/include"
+)
+
+target_link_libraries(test_tst_device_manager PRIVATE
+    monitor_shared
+    Qt6::Core
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(test_tst_device_manager PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+)
+
+add_custom_command(TARGET test_tst_device_manager POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_device_manager>
+            "$<TARGET_FILE_DIR:test_tst_device_manager>"
+    COMMAND_EXPAND_LISTS
+    VERBATIM)
+
+add_test(NAME "unit/tst_device_manager"
+         COMMAND test_tst_device_manager
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("unit/tst_device_manager" PROPERTIES TIMEOUT 60)
+
 # ============================================================================
 # 摄像头源本机手工测试（外设相关）
 #
