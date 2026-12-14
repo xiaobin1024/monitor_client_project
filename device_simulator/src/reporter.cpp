@@ -126,6 +126,11 @@ void Reporter::onConnected()
 void Reporter::onDisconnected()
 {
     stopHeartbeat();
+    // 复位上一条连接残留：清掉拆包器半包/残字节，避免与新连接帧头拼接错位；
+    // 注册配对与旧设备号一并失效，待新连接重新注册覆盖。
+    m_reassembler.reset();
+    m_pendingRegisterSeq = monitor::SEQ_INVALID;
+    m_deviceId = 0;
     m_registered = false;
     enterState(State::Idle);
     emit platformDisconnected();
