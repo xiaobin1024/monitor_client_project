@@ -1,18 +1,20 @@
 # 采集端：多路帧源、设备身份、注册心跳、帧 / 片段 / 告警上报、指令应答
 set(CMAKE_AUTOMOC ON)
 
-# QImage / QPainter 走 Gui；摄像头枚举与取帧走 Multimedia。
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Multimedia)
+# QImage / QPainter 走 Gui；摄像头枚举与取帧走 Multimedia；平台收发走 Network。
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Multimedia Network)
 
 add_executable(device_simulator
     src/main.cpp
     src/virtual_source.cpp
     src/camera_source.cpp
     src/device_manager.cpp
+    src/reporter.cpp
     include/device_simulator/iframe_source.h
     include/device_simulator/virtual_source.h
     include/device_simulator/camera_source.h
     include/device_simulator/device_manager.h
+    include/device_simulator/reporter.h
 )
 
 target_include_directories(device_simulator PRIVATE
@@ -24,6 +26,7 @@ target_link_libraries(device_simulator PRIVATE
     Qt6::Core
     Qt6::Gui
     Qt6::Multimedia
+    Qt6::Network
 )
 
 # 部署 Qt 运行时 DLL 与平台 / Multimedia 后端插件：缺后端插件则无可用后端，
