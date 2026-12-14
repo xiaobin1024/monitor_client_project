@@ -43,6 +43,24 @@ public:
     quint16 port() const { return server_->serverPort(); }
     bool hasPeer() const { return peer_ != nullptr; }
 
+    // 等桩侧 accept 完成（peer_ 就绪）；peer 已存在则立即返回。
+    // Reporter 侧 connected 与桩侧 newConnection 是两侧各自派发的异步事件，
+    // 先后顺序不保证，不能靠 Reporter 信号顺带等待桩侧连接。
+    bool waitForPeer(std::chrono::milliseconds timeout)
+    {
+        if (peer_) {
+            return true;
+        }
+        QEventLoop loop;
+        QTimer timer;
+        timer.setSingleShot(true);
+        connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+        connect(this, &LoopbackStub::peerArrived, &loop, &QEventLoop::quit);
+        timer.start(static_cast<int>(timeout.count()));
+        loop.exec();
+        return peer_ != nullptr;
+    }
+
     // 取走缓存帧；缓冲为空时阻塞到首帧到达或超时，返回当前缓存拷贝并清空。
     std::vector<DecodedFrame> takeFrames(std::chrono::milliseconds timeout)
     {
@@ -73,11 +91,31 @@ public:
         peer_->flush();
     }
 
+    // 原样写入一段字节（用于注入半包残帧），不经拆包缓存。
+    void writeRaw(const QByteArray& bytes)
+    {
+        if (!peer_ || bytes.isEmpty()) {
+            return;
+        }
+        peer_->write(bytes);
+        peer_->flush();
+    }
+
+    // 断开当前对端连接并清空引用；服务端继续监听，等待下一次接入。
+    void closePeer()
+    {
+        if (peer_) {
+            peer_->close();
+            peer_ = nullptr;
+        }
+    }
+
 private slots:
     void onNewConnection()
     {
         peer_ = server_->nextPendingConnection();
         connect(peer_, &QTcpSocket::readyRead, this, &LoopbackStub::onReadyRead);
+        emit peerArrived();
     }
 
     void onReadyRead()
@@ -98,6 +136,7 @@ private slots:
 
 signals:
     void frameArrived();
+    void peerArrived();
 
 private:
     QTcpServer*               server_ = nullptr;
@@ -136,6 +175,7 @@ TEST(Reporter, ConnectToLocalLoopback)
     reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
 
     ASSERT_TRUE(connSpy.wait(3000));
+    ASSERT_TRUE(stub.waitForPeer(std::chrono::milliseconds(3000)));
     EXPECT_TRUE(stub.hasPeer());
 }
 
@@ -258,6 +298,58 @@ TEST(Reporter, HeartbeatArrivesAfterRegistered)
     Device out;
     ASSERT_TRUE(parseHeartbeat(reader, out));
     EXPECT_EQ(out.fps, d.fps);
+}
+
+// TC-INT-RP-006：断线复位后重连，旧半包残帧不污染新连接解析
+TEST(Reporter, ReconnectAfterDropClearsStaleHalfFrame)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    QSignalSpy connSpy(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+    ASSERT_TRUE(connSpy.wait(3000));
+    ASSERT_TRUE(stub.waitForPeer(std::chrono::milliseconds(3000)));
+
+    // 第一次连接：注册成功。
+    const Device d = makeDevice(2001, 3, 15);
+    reporter.registerDevice(d);
+    const auto regFirst = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(regFirst.size(), 1u);
+    stub.sendRegisterAck(2001, static_cast<std::uint8_t>(ResultCode::Ok));
+    QSignalSpy regSpy(&reporter, &Reporter::registered);
+    ASSERT_TRUE(regSpy.wait(3000));
+    EXPECT_EQ(regSpy.takeFirst().at(1).toUInt(),
+              static_cast<std::uint64_t>(ResultCode::Ok));
+
+    // 往Reporter方向注入一帧的前 10 字节（半包），随后断开连接。
+    const auto regPayload = serializeDevice(d);
+    const auto full = encodeFrame(static_cast<std::uint16_t>(Cmd::DeviceRegister),
+                                  d.deviceId, d.channel, 2, regPayload);
+    const QByteArray half(reinterpret_cast<const char*>(full.data()), 10);
+    stub.writeRaw(half);
+
+    QSignalSpy discSpy(&reporter, &Reporter::platformDisconnected);
+    stub.closePeer();
+    ASSERT_TRUE(discSpy.wait(3000));
+
+    // 重新连接：onConnected 用缓存设备自动重注册。
+    QSignalSpy connSpy2(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+    ASSERT_TRUE(connSpy2.wait(3000));
+    ASSERT_TRUE(stub.waitForPeer(std::chrono::milliseconds(3000)));
+
+    const auto regSecond = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_FALSE(regSecond.empty());
+    EXPECT_EQ(regSecond[0].cmd, static_cast<std::uint16_t>(Cmd::DeviceRegister));
+    EXPECT_EQ(regSecond[0].deviceId, 2001u);
+
+    stub.sendRegisterAck(2001, static_cast<std::uint8_t>(ResultCode::Ok));
+    QSignalSpy regSpy2(&reporter, &Reporter::registered);
+    ASSERT_TRUE(regSpy2.wait(3000));
+    EXPECT_EQ(regSpy2.takeFirst().at(1).toUInt(),
+              static_cast<std::uint64_t>(ResultCode::Ok));
 }
 
 int main(int argc, char** argv)

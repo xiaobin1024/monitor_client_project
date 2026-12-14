@@ -22,11 +22,12 @@
 
 | 用例编号 | 标题 | 前置条件 | 操作步骤 | 预期结果 |
 |---|---|---|---|---|
-| TC-INT-RP-001 | 本地回环连接建立 | 桩 `QTcpServer` 已监听 | ① `Reporter::connectTo(127.0.0.1, 桩端口)`；② 等待 `platformConnected` 信号 | 信号触发一次；socket 进入已连接状态 |
+| TC-INT-RP-001 | 本地回环连接建立 | 桩 `QTcpServer` 已监听 | ① `Reporter::connectTo(127.0.0.1, 桩端口)`；② 等待 `platformConnected` 信号；③ 等待桩侧 `newConnection` 完成（`peerArrived`） | Reporter 信号触发一次；桩侧 `peer_` 就绪。两侧连接事件各自异步派发，需分别等待，不能靠一端信号顺带等另一端 |
 | TC-INT-RP-002 | 注册成功往返 | 已连上桩（RP-001） | ① `registerDevice` 一条设备；② 桩收到注册帧后回 `RegisterAck(Ok, deviceId)`；③ 等待 `registered` 信号 | `registered` 信号 `deviceId` 与回包一致、`resultCode==Ok(0)` |
 | TC-INT-RP-003 | 注册被拒不启心跳 | 已连上桩 | ① `registerDevice`；② 桩回 `RegisterAck(NoDevice(1))`；③ 等待 `registered` 信号；④ 在短窗口内观察桩侧收包 | `registered` 信号 `resultCode==NoDevice(1)`；窗口内桩侧收不到心跳帧 |
 | TC-INT-RP-004 | 注册帧帧头与载荷字段正确 | 已连上桩，设备 `deviceId=2001, channel=3, fps=15` | ① `registerDevice`；② 桩拆出注册帧，校验帧头 `deviceId/channel/seq` 与载荷解析出的 `Device` | 帧头 `deviceId==2001`、`channel==3`、`seq≥1`（跳过 0）；载荷 `parseDevice` 成功，设备名 / fps / 源类型与录入一致 |
 | TC-INT-RP-005 | 注册成功后周期心跳到达 | 桩回包 `RegisterAck(Ok)`，Reporter 已进入 `Registered` | 桩等待第一帧心跳（超时 6s），拆包并解析心跳载荷 | 收到命令码 `Heartbeat` 帧；帧头 `deviceId` 与注册设备一致；载荷 `parseHeartbeat` 成功，状态 / fps / 告警标志字段可读出 |
+| TC-INT-RP-006 | 断线复位后重连，旧半包不污染新连接 | 首条连接已注册成功 | ① 桩向 Reporter 写入一帧的前半段字节（半包）；② 桩断开对端，触发 `platformDisconnected`；③ Reporter 重新连接，桩二次接入并回 `RegisterAck(Ok)` | 断线时拆包器半包缓冲、待配对 seq、旧设备号复位；重连后自动重注册帧命令码 / deviceId 正确，注册应答 `Ok`，新连接解析未被旧残字节错位干扰 |
 
 ## 三、覆盖边界（本批不计入测试结论）
 

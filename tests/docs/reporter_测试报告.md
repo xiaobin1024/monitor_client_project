@@ -22,7 +22,7 @@
 
 | 范围 | 测试目标 / 用例数 | 通过 | 失败 | 通过率 |
 |---|---|---|---|---|
-| 本次新增 `test_tst_reporter` | 5 个 gtest 用例 | 5 | 0 | 100% |
+| 本次新增 `test_tst_reporter` | 6 个 gtest 用例 | 6 | 0 | 100% |
 | 全量 CTest 回归 | 9 个测试目标 | 9 | 0 | 100% |
 
 全量回归明细（CTest）：
@@ -44,11 +44,12 @@
 
 | 用例编号 | gtest 用例 | 结果 | 校验要点 |
 |---|---|---|---|
-| TC-INT-RP-001 | `ConnectToLocalLoopback` | 通过 | 连上本地桩后 `platformConnected` 触发一次，桩侧已收到对端连接 |
+| TC-INT-RP-001 | `ConnectToLocalLoopback` | 通过 | `platformConnected` 触发后，再等桩侧 accept 完成，桩侧 `peer_` 就绪 |
 | TC-INT-RP-002 | `RegisterSuccessRoundTrip` | 通过 | 桩收到注册帧后回 `RegisterAck(Ok)`；`registered` 信号带回 deviceId=2001、结果码 Ok(0) |
 | TC-INT-RP-003 | `RegisterRejectedNoHeartbeat` | 通过 | 桩回 `RegisterAck(NoDevice(1))`；`registered` 结果码为 NoDevice；短窗口内桩侧收不到心跳帧 |
 | TC-INT-RP-004 | `RegisterFrameHeaderAndPayloadMatch` | 通过 | 帧头 deviceId=2001、channel=3、seq≥1；载荷 `parseDevice` 成功，设备名 / fps / 源类型与录入一致 |
 | TC-INT-RP-005 | `HeartbeatArrivesAfterRegistered` | 通过 | 注册成功后首帧心跳在 6s 窗口内到达；命令码 Heartbeat、帧头 deviceId=2001；载荷 `parseHeartbeat` 成功，fps 与录入一致 |
+| TC-INT-RP-006 | `ReconnectAfterDropClearsStaleHalfFrame` | 通过 | 注入半包后断线，重连自动重注册帧命令码 / deviceId 正确，注册应答 Ok；旧残字节未污染新连接解析 |
 
 ## 四、过程中发现并修复的问题
 
@@ -57,14 +58,16 @@
 | 头文件找不到 `QSignalSpy` | 编译报 C1083 无法打开 `QSignalSpy` | `QSignalSpy` 属 Qt6 Test 模块，不在 Core / Network 内 | CMake `find_package` 补 `Test`，目标链接补 `Qt6::Test` |
 | 符号 `Reporter / registered` 未声明 | 编译报 C2065 / C2653 | `Reporter` 定义在 `devsim` 命名空间，测试文件未引入 | 测试文件补 `using devsim::Reporter;` |
 | 链接期 moc 符号缺失 `LNK2019` | `staticMetaObject / metaObject / qt_metacall` 无法解析 | AUTOMOC 只扫描显式列入源列表的头文件，`reporter.h` 未加入 | `add_executable` 源列表补入 `reporter.h`，重新配置后链接通过 |
+| RP-001 单独跑偶发 `hasPeer()==false`，全量跑偶发通过 | `ConnectToLocalLoopback` 断言桩侧 `peer_` 为空；仅单独 `-R integration` 复现 | Reporter 侧 `connected` 与桩侧 `newConnection` 是两侧各自派发的异步事件，先后顺序不保证；用例只等了 `platformConnected`，信号一到立即断言桩侧，桩槽尚未派发 | 桩补 `peerArrived` 信号与 `waitForPeer`；RP-001 先等 `platformConnected` 再等桩侧 peer 就绪后断言。非用例间依赖：各用例独立桩与端口，失败用例为进程首个用例 |
+| 断线后拆包器半包缓冲未复位 | 上一条连接残留的半包 / 残字节仍在 `m_reassembler` 缓冲，重连后可能与新帧头拼接，导致首帧被误判坏帧或错位 | `onDisconnected` 只停心跳、置未注册，未清拆包器缓冲；`QTcpSocket` 重连自清自身缓冲，但 Reporter 持有的拆包器缓冲独立、不会被清 | `onDisconnected` 补 `m_reassembler.reset()`，并复位 `m_pendingRegisterSeq`、`m_deviceId`；RP-006 锁"断线半包不污染重连解析"行为 |
 
 ## 五、覆盖边界（本批不计入测试结论）
 
-- 断线检测与固定 2s 重连、重连后序号重置、自动重新注册：事件循环时序类场景，随下一批 `TC-INT` 补；
+- 断线后拆包缓冲 / 配对 seq / 旧设备号复位已由 RP-006 覆盖；固定 2s 自动重连定时器的触发时序、断网恢复后的自动重注册全过程，随下一批 `TC-INT` 补；
 - `CmdPush` 下行解析、`configReceived` / `commandReceived` 信号分发与 `CmdAck` 应答：步骤 5 落地后补；
 - 帧 / 片段 / 告警上行组帧与 `alertSent` 回包：步骤 4 落地后补；
 - 心跳超时离线判定：属平台侧职责，不在本类覆盖。
 
 ## 六、结论
 
-`Reporter` 本批约定的本地回环连接、注册成功 / 拒绝往返、帧头与载荷字段校验、成功后周期心跳到达全部验证通过；既有 shared / 帧源 / 协议 / DeviceManager 用例无回归。测试可随一键脚本 `scripts/run_tests.ps1` 复跑。
+`Reporter` 本批约定的本地回环连接、注册成功 / 拒绝往返、帧头与载荷字段校验、成功后周期心跳到达、断线复位后重连解析全部验证通过；既有 shared / 帧源 / 协议 / DeviceManager 用例无回归。测试可随一键脚本 `scripts/run_tests.ps1` 复跑。
