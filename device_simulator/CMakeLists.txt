@@ -11,12 +11,14 @@ add_executable(device_simulator
     src/frame_source_factory.cpp
     src/device_manager.cpp
     src/reporter.cpp
+    src/device_session.cpp
     include/device_simulator/iframe_source.h
     include/device_simulator/virtual_source.h
     include/device_simulator/camera_source.h
     include/device_simulator/frame_source_factory.h
     include/device_simulator/device_manager.h
     include/device_simulator/reporter.h
+    include/device_simulator/device_session.h
 )
 
 target_include_directories(device_simulator PRIVATE
@@ -58,4 +60,13 @@ add_custom_command(TARGET device_simulator POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${_qt6_prefix}/plugins/multimedia/windowsmediaplugin.dll"
             "$<TARGET_FILE_DIR:device_simulator>/multimedia/"
+    VERBATIM)
+
+# JPEG 编码插件：采集循环 QImageWriter 写 JPEG 依赖 imageformats/qjpeg.dll。
+add_custom_command(TARGET device_simulator POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:device_simulator>/imageformats"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_qt6_prefix}/plugins/imageformats/qjpeg.dll"
+            "$<TARGET_FILE_DIR:device_simulator>/imageformats/"
     VERBATIM)
