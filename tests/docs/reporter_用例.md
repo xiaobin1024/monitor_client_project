@@ -17,7 +17,9 @@
 | 注册往返 | 组注册帧发出；桩拆包校验命令码 / 帧头 / 载荷，回 `RegisterAck` |
 | 注册结果 | `registered` 信号带回 deviceId 与结果码；成功才进入已注册并启心跳 |
 | 周期心跳 | 进入 `Registered` 后按间隔发心跳帧，桩侧可拆出并解析载荷 |
-| 上行上报 | `Registered` 态组帧上报帧 / 片段 / 告警；未注册态被门禁拦截，不发出帧 |
+| 上行上报 | `Registered` 态组帧上报帧 / 片段 / 告警；未注册态帧 / 片段不发出，告警入待补发队列 |
+| 下行指令 | 收到 `CmdPush` 解析 `Config`，发 `configReceived / commandReceived`，并回 `CmdAck`（seq 回填） |
+| 告警应答 | 收到平台告警 ACK 按 `seq` 配对待确认告警，出队并发 `alertSent`；断连期间告警缓存，重注册后补发 |
 
 ## 二、用例清单
 
@@ -32,11 +34,15 @@
 | TC-INT-RP-007 | 帧上报组帧与载荷往返一致 | 已注册进入 `Registered` | ① `sendFrame(deviceId, channel, jpeg, ts, frameSeq)`；② 桩拆出帧并 `parseFramePayload` | 命令码 `FrameReport`；帧头 deviceId / channel 正确；载荷回解出的时间戳、帧序号、帧字节与入参一致 |
 | TC-INT-RP-008 | 片段索引上报组帧与载荷往返一致 | 已注册进入 `Registered` | ① `sendSegment(deviceId, channel, record)`；② 桩拆出帧并 `parseRecord` | 命令码 `SegmentReport`；帧头 deviceId / channel 正确；载荷回解出的 recordId / 起止时间 / 文件路径 / 帧数与入参一致 |
 | TC-INT-RP-009 | 告警上报组帧与载荷往返一致 | 已注册进入 `Registered` | ① `sendAlert(alert)`；② 桩拆出帧并 `parseAlert` | 命令码 `AlertReport`；帧头 deviceId / channel 正确；载荷回解出的 alarmId / 类型 / 级别 / 时间戳 / 状态 / 描述与入参一致 |
-| TC-INT-RP-010 | 未注册态上行被门禁拦截 | 已连上桩但未注册（`Connected` 态） | 依次调 `sendFrame / sendSegment / sendAlert`，短窗口观察桩侧收包 | 三类上行均不发出，桩侧窗口内无任何上行帧 |
+| TC-INT-RP-010 | 未注册态上行被门禁拦截 | 已连上桩但未注册（`Connected` 态） | 依次调 `sendFrame / sendSegment / sendAlert`，短窗口观察桩侧收包 | 帧 / 片段不发出；告警入待补发队列；桩侧窗口内无任何上行帧 |
+| TC-INT-RP-011 | CmdPush 下行解析分发并回 ACK | 已注册进入 `Registered` | ① 桩下发一帧 `CmdPush`（`Config` 载荷，seq=7）；② 等待 `configReceived / commandReceived` 信号；③ 观察桩侧回包 | 触发 `configReceived` 与 `commandReceived(seq=7, cmdType=0, cfg)`；桩侧收到 `CmdAck`，seq 回填 7、结果码 Ok |
+| TC-INT-RP-012 | CmdPush 载荷非法回 BadParam | 已注册进入 `Registered` | 桩下发载荷不足以解析 `Config` 的 `CmdPush`（seq=9），观察信号与回包 | 不下发配置信号；桩侧收到 `CmdAck`，seq=9、结果码 `BadParam(3)` |
+| TC-INT-RP-013 | 告警 ACK 配对出队并触发 alertSent | 已注册进入 `Registered` | ① `sendAlert` 上报告警；② 桩取到 `AlertReport` 记录其 seq；③ 桩回 `CmdAck(seq, Ok)` | 收到 ACK 后按 seq 配对待确认告警，出队并发 `alertSent(alarmId, true)` |
+| TC-INT-RP-014 | 未注册期间告警缓存，注册后补发 | 已连上桩但未注册（`Connected` 态） | ① `sendAlert` 入队，短窗口观察桩侧；② 完成注册进入 `Registered`；③ 观察桩侧补发帧 | 未注册期间桩侧无告警帧；注册成功后队列中缓存告警被补发，桩侧收到 `AlertReport`，deviceId 一致 |
 
 ## 三、覆盖边界（本批不计入测试结论）
 
 - 断线检测与固定 2s 自动重连定时器的触发时序、断网恢复后的自动重注册全过程：随 `TC-INT` 下一批补；
-- `CmdPush` 下行解析、`configReceived` / `commandReceived` 信号分发与 `CmdAck` 应答：步骤 5 落地后补；
-- 告警 `alertSent(alarmId, ok)` 结果回包：待平台告警 ACK 配对后补；
+- `CmdPush` 解析分发、`CmdAck` 应答、告警 ACK 配对出队与断连缓存补发已由 RP-011～014 覆盖；告警 ACK 超时重传（未确认告警的定时重试）归 W6 `ConfigCenter`，本批不做；
+- `commandReceived` 的 `cmdType` 目前占位 0，指令类型枚举待 W6 `ConfigCenter` 定义后细化；
 - 心跳超时离线判定：属平台侧职责，不在本类覆盖。

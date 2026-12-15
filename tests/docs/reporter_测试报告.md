@@ -22,7 +22,7 @@
 
 | 范围 | 测试目标 / 用例数 | 通过 | 失败 | 通过率 |
 |---|---|---|---|---|
-| 本次新增 `test_tst_reporter` | 10 个 gtest 用例 | 10 | 0 | 100% |
+| 本次新增 `test_tst_reporter` | 14 个 gtest 用例 | 14 | 0 | 100% |
 | 全量 CTest 回归 | 9 个测试目标 | 9 | 0 | 100% |
 
 全量回归明细（CTest）：
@@ -36,7 +36,7 @@
 6/9  protocol/tst_payload_codec ... Passed
 7/9  unit/tst_virtual_source ....... Passed
 8/9  unit/tst_device_manager ....... Passed
-9/9  integration/tst_reporter ...... Passed (7.72 sec)
+9/9  integration/tst_reporter ...... Passed (8.90 sec)
 100% tests passed, 0 tests failed out of 9
 ```
 
@@ -53,7 +53,11 @@
 | TC-INT-RP-007 | `FrameReportUpstream` | 通过 | 命令码 FrameReport；帧头 deviceId/channel 正确；载荷回解时间戳、帧序号、64 字节帧数据与入参一致 |
 | TC-INT-RP-008 | `SegmentReportUpstream` | 通过 | 命令码 SegmentReport；载荷 recordId/起止时间/文件路径/30 帧数与入参一致 |
 | TC-INT-RP-009 | `AlertReportUpstream` | 通过 | 命令码 AlertReport；载荷 alarmId/类型/级别/时间戳/状态/描述与入参一致 |
-| TC-INT-RP-010 | `UpstreamBlockedBeforeRegistered` | 通过 | 未注册态三类上行均被门禁拦截，桩侧窗口内无任何上行帧 |
+| TC-INT-RP-010 | `UpstreamBlockedBeforeRegistered` | 通过 | 未注册态帧 / 片段不发出；告警入待补发队列；桩侧窗口内无任何上行帧 |
+| TC-INT-RP-011 | `CmdPushDispatchesConfigAndAcks` | 通过 | 下发 CmdPush(seq=7, Config) 触发 configReceived 与 commandReceived(7, 0, cfg)；桩侧收到 CmdAck，seq 回填 7、结果码 Ok |
+| TC-INT-RP-012 | `CmdPushBadPayloadReturnsBadParam` | 通过 | 非法 Config 载荷不下发信号；桩侧收到 CmdAck，seq=9、结果码 BadParam(3) |
+| TC-INT-RP-013 | `AlertAckMatchesAndEmitsSent` | 通过 | 告警上报后桩回 CmdAck(原 seq, Ok)，按 seq 配对出队，发 alertSent(alarmId=9, true) |
+| TC-INT-RP-014 | `AlertBufferedOfflineThenFlushedAfterRegister` | 通过 | 未注册期间告警入队、桩侧无帧；注册成功后补发缓存告警，桩侧收到 AlertReport，deviceId=2001 |
 
 ## 四、过程中发现并修复的问题
 
@@ -68,10 +72,10 @@
 ## 五、覆盖边界（本批不计入测试结论）
 
 - 断线后拆包缓冲 / 配对 seq / 旧设备号复位已由 RP-006 覆盖；固定 2s 自动重连定时器的触发时序、断网恢复后的自动重注册全过程，随下一批 `TC-INT` 补；
-- `CmdPush` 下行解析、`configReceived` / `commandReceived` 信号分发与 `CmdAck` 应答：步骤 5 落地后补；
-- 帧 / 片段 / 告警上行组帧已由 RP-007～009 覆盖；告警 `alertSent(alarmId, ok)` 结果回包待平台告警 ACK 配对后补；
+- `CmdPush` 解析分发、`CmdAck` 应答、告警 ACK 配对出队与断连缓存补发已由 RP-011～014 覆盖；告警 ACK 超时重传（未确认告警定时重试）归 W6 `ConfigCenter`，本批不做；
+- `commandReceived` 的 `cmdType` 目前占位 0，指令类型枚举待 W6 `ConfigCenter` 定义后细化；
 - 心跳超时离线判定：属平台侧职责，不在本类覆盖。
 
 ## 六、结论
 
-`Reporter` 本批约定的本地回环连接、注册成功 / 拒绝往返、帧头与载荷字段校验、成功后周期心跳到达、断线复位后重连解析、帧 / 片段 / 告警上行组帧与未注册门禁全部验证通过；既有 shared / 帧源 / 协议 / DeviceManager 用例无回归。测试可随一键脚本 `scripts/run_tests.ps1` 复跑。
+`Reporter` 本批约定的本地回环连接、注册成功 / 拒绝往返、帧头与载荷字段校验、成功后周期心跳到达、断线复位后重连解析、帧 / 片段 / 告警上行组帧与未注册门禁、CmdPush 下行解析分发与 CmdAck 应答、告警 ACK 配对出队与断连缓存补发全部验证通过；既有 shared / 帧源 / 协议 / DeviceManager 用例无回归。测试可随一键脚本 `scripts/run_tests.ps1` 复跑。

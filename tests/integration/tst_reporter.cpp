@@ -93,7 +93,21 @@ public:
         peer_->flush();
     }
 
-    // 原样写入一段字节（用于注入半包残帧），不经拆包缓存。
+    // 回一条 ACK 帧（0x0020）：seq 回填对端请求序号；用于指令 ACK 与告警应答配对。
+    void sendCmdAck(quint32 reqSeq, std::uint8_t resultCode, quint32 deviceId = 0)
+    {
+        if (!peer_) {
+            return;
+        }
+        const auto payload = serializeAck(resultCode, "");
+        const auto frame = encodeFrame(static_cast<std::uint16_t>(Cmd::CmdAck),
+                                       deviceId, 0, reqSeq, payload);
+        peer_->write(reinterpret_cast<const char*>(frame.data()),
+                     static_cast<qint64>(frame.size()));
+        peer_->flush();
+    }
+
+    // 原样写入一段字节（用于注入半包残帧 / 下行 CmdPush 帧），不经拆包缓存。
     void writeRaw(const QByteArray& bytes)
     {
         if (!peer_ || bytes.isEmpty()) {
@@ -189,6 +203,18 @@ Alert makeAlert()
     a.status = AlertStatus::Pending;
     a.message = "越限告警";
     return a;
+}
+
+Config makeConfig()
+{
+    Config c;
+    c.deviceId = 2001;
+    c.channel = 3;
+    c.name = "前门通道";
+    c.fps = 20;
+    c.threshold = 80;
+    c.enabled = 1;
+    return c;
 }
 
 // 连接桩并完成注册，使 Reporter 进入 Registered 态。
@@ -512,6 +538,141 @@ TEST(Reporter, UpstreamBlockedBeforeRegistered)
 
     const auto frames = stub.takeFrames(std::chrono::milliseconds(1200));
     EXPECT_TRUE(frames.empty());
+}
+
+// TC-INT-RP-011：CmdPush 下行解析分发，并回 CmdAck（seq 回填）
+TEST(Reporter, CmdPushDispatchesConfigAndAcks)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    const Device d = makeDevice(2001, 3, 15);
+    connectAndRegister(stub, reporter, d);
+
+    QSignalSpy cfgSpy(&reporter, &Reporter::configReceived);
+    QSignalSpy cmdSpy(&reporter, &Reporter::commandReceived);
+
+    const Config cfg = makeConfig();
+    const auto payload = serializeConfig(cfg);
+    const auto frame = encodeFrame(static_cast<std::uint16_t>(Cmd::CmdPush),
+                                   cfg.deviceId, cfg.channel, 7, payload);
+    stub.writeRaw(QByteArray(reinterpret_cast<const char*>(frame.data()),
+                             static_cast<int>(frame.size())));
+
+    ASSERT_TRUE(cfgSpy.wait(3000));
+    ASSERT_EQ(cmdSpy.count(), 1);
+    const auto cmdArgs = cmdSpy.takeFirst();
+    EXPECT_EQ(cmdArgs.at(0).toUInt(), 7u); // 回填原指令 seq
+    EXPECT_EQ(cmdArgs.at(1).toUInt(), 0u); // cmdType 占位
+
+    const auto ackFrames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_FALSE(ackFrames.empty());
+    const auto& ack = ackFrames.back();
+    EXPECT_EQ(ack.cmd, static_cast<std::uint16_t>(Cmd::CmdAck));
+    EXPECT_EQ(ack.seq, 7u);
+
+    Reader ackReader(ack.payload.data(), ack.payload.size());
+    std::uint8_t resultCode = 0;
+    std::string  ackMsg;
+    ASSERT_TRUE(parseAck(ackReader, resultCode, ackMsg));
+    EXPECT_EQ(resultCode, static_cast<std::uint8_t>(ResultCode::Ok));
+}
+
+// TC-INT-RP-012：CmdPush 载荷非法，回 BadParam ACK，不下发配置信号
+TEST(Reporter, CmdPushBadPayloadReturnsBadParam)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    const Device d = makeDevice(2001, 3, 15);
+    connectAndRegister(stub, reporter, d);
+
+    QSignalSpy cfgSpy(&reporter, &Reporter::configReceived);
+
+    const std::vector<std::uint8_t> badPayload{0x01}; // 不足以解析出完整 Config
+    const auto frame = encodeFrame(static_cast<std::uint16_t>(Cmd::CmdPush),
+                                  2001, 3, 9, badPayload);
+    stub.writeRaw(QByteArray(reinterpret_cast<const char*>(frame.data()),
+                             static_cast<int>(frame.size())));
+
+    const auto ackFrames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_FALSE(ackFrames.empty());
+    const auto& ack = ackFrames.back();
+    EXPECT_EQ(ack.cmd, static_cast<std::uint16_t>(Cmd::CmdAck));
+    EXPECT_EQ(ack.seq, 9u);
+
+    Reader ackReader(ack.payload.data(), ack.payload.size());
+    std::uint8_t resultCode = 0;
+    std::string  ackMsg;
+    ASSERT_TRUE(parseAck(ackReader, resultCode, ackMsg));
+    EXPECT_EQ(resultCode, static_cast<std::uint8_t>(ResultCode::BadParam));
+
+    EXPECT_EQ(cfgSpy.count(), 0);
+}
+
+// TC-INT-RP-013：告警上报收到平台 ACK，按 seq 配对出队并触发 alertSent
+TEST(Reporter, AlertAckMatchesAndEmitsSent)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    const Device d = makeDevice(2001, 3, 15);
+    connectAndRegister(stub, reporter, d);
+
+    QSignalSpy alertSpy(&reporter, &Reporter::alertSent);
+
+    const Alert a = makeAlert();
+    reporter.sendAlert(a);
+
+    const auto frames = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(frames.size(), 1u);
+    EXPECT_EQ(frames[0].cmd, static_cast<std::uint16_t>(Cmd::AlertReport));
+    const quint32 reqSeq = frames[0].seq;
+
+    stub.sendCmdAck(reqSeq, static_cast<std::uint8_t>(ResultCode::Ok), 2001);
+    ASSERT_TRUE(alertSpy.wait(3000));
+    const auto args = alertSpy.takeFirst();
+    EXPECT_EQ(args.at(0).toUInt(), a.alarmId);
+    EXPECT_TRUE(args.at(1).toBool());
+}
+
+// TC-INT-RP-014：未注册期间告警缓存入队，注册成功后补发
+TEST(Reporter, AlertBufferedOfflineThenFlushedAfterRegister)
+{
+    LoopbackStub stub;
+    ASSERT_TRUE(stub.listen());
+
+    Reporter reporter;
+    QSignalSpy connSpy(&reporter, &Reporter::platformConnected);
+    reporter.connectTo(QStringLiteral("127.0.0.1"), stub.port());
+    ASSERT_TRUE(connSpy.wait(3000));
+    ASSERT_TRUE(stub.waitForPeer(std::chrono::milliseconds(3000)));
+
+    // Connected 未注册：告警入待补发队列，桩侧不应收到。
+    reporter.sendAlert(makeAlert());
+    const auto early = stub.takeFrames(std::chrono::milliseconds(1200));
+    EXPECT_TRUE(early.empty());
+
+    // 完成注册成功，flushPendingAlerts 补发缓存告警。
+    const Device d = makeDevice(2001, 3, 15);
+    reporter.registerDevice(d);
+    const auto reg = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_EQ(reg.size(), 1u);
+    stub.sendRegisterAck(2001, static_cast<std::uint8_t>(ResultCode::Ok));
+    QSignalSpy regSpy(&reporter, &Reporter::registered);
+    ASSERT_TRUE(regSpy.wait(3000));
+
+    const auto flushed = stub.takeFrames(std::chrono::milliseconds(3000));
+    ASSERT_FALSE(flushed.empty());
+    const auto it = std::find_if(flushed.begin(), flushed.end(),
+                                 [](const DecodedFrame& f) {
+                                     return f.cmd == static_cast<std::uint16_t>(Cmd::AlertReport);
+                                 });
+    ASSERT_NE(it, flushed.end());
+    EXPECT_EQ(it->deviceId, 2001u);
 }
 
 int main(int argc, char** argv)
