@@ -22,6 +22,7 @@
 | `unit/tst_sequence.cpp` | TC-UT | 序号从 1 起、连续递增、跳过保留值 0、`reset` 重计、实例间互不影响 |
 | `unit/tst_virtual_source.cpp` | TC-UT | 虚拟帧源：尺寸格式、源类型、就绪态翻转、序号自增、通道配色取模、帧独立副本、运行时改色（离屏 Qt Gui） |
 | `unit/tst_device_manager.cpp` | TC-UT | 设备表增删改查、心跳刷新、告警标志置清、目录拷贝与顺序、不存在条目空操作安全 |
+| `unit/tst_frame_source_factory.cpp` | TC-UT | 帧源工厂类型分发：Virtual 造虚拟源可取帧、未实现 File 回退虚拟源、Camera 造摄像头源实例（构造层不枚举外设） |
 | `protocol/tst_frame_codec.cpp` | TC-PROTO | 编解码往返字段与载荷一致；粘包两帧连取；半包分段等待；篡改载荷丢弃计数；前导残字节魔数定位；空载荷；版本不符丢弃；超长载荷长度保留缓冲不崩溃 |
 | `protocol/tst_command_code.cpp` | TC-PROTO | 18 个命令码数值与契约一致；段内编号不重复 |
 | `protocol/tst_payload_codec.cpp` | TC-PROTO | Device/Record/Alert/Config 与心跳/帧/ACK/注册应答载荷往返；截断解析安全；帧长越限保护 |

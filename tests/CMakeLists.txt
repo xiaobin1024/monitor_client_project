@@ -163,6 +163,51 @@ add_test(NAME "unit/tst_device_manager"
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("unit/tst_device_manager" PROPERTIES TIMEOUT 60)
 
+# ---------- 帧源工厂单元测试（依赖 Qt6::Gui/Multimedia，编入被测源码） ----------
+add_executable(test_tst_frame_source_factory
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/tst_frame_source_factory.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/frame_source_factory.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/virtual_source.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/camera_source.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/include/device_simulator/camera_source.h"
+)
+
+target_include_directories(test_tst_frame_source_factory PRIVATE
+    "${CMAKE_SOURCE_DIR}/device_simulator/include"
+)
+
+target_link_libraries(test_tst_frame_source_factory PRIVATE
+    monitor_shared
+    Qt6::Gui
+    Qt6::Multimedia
+    GTest::gtest
+)
+
+set_target_properties(test_tst_frame_source_factory PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_frame_source_factory POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_frame_source_factory>
+            "$<TARGET_FILE_DIR:test_tst_frame_source_factory>"
+            COMMAND_EXPAND_LISTS
+            VERBATIM)
+
+add_custom_command(TARGET test_tst_frame_source_factory POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:test_tst_frame_source_factory>/platforms"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_qt6_prefix}/plugins/platforms/qoffscreen.dll"
+            "$<TARGET_FILE_DIR:test_tst_frame_source_factory>/platforms/"
+            VERBATIM)
+
+add_test(NAME "unit/tst_frame_source_factory"
+         COMMAND test_tst_frame_source_factory
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("unit/tst_frame_source_factory" PROPERTIES TIMEOUT 60)
+
 # ---------- Reporter 回环集成测试（依赖 Qt6::Core/Network，编入被测源码） ----------
 # 本地 QTcpServer 桩隔离对端；自带 QCoreApplication/main，不链 gtest_main。
 add_executable(test_tst_reporter
