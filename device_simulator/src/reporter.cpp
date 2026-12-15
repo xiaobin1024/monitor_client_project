@@ -1,8 +1,11 @@
 #include "device_simulator/reporter.h"
 
+#include <QDebug>
 #include <QHostAddress>
 #include <QTcpSocket>
 #include <QTimer>
+
+#include <algorithm>
 
 #include "monitor/PayloadCodec.h"
 #include "monitor/ProtocolConfig.h"
@@ -11,7 +14,8 @@
 namespace devsim {
 
 namespace {
-constexpr int kReconnectIntervalMs = 2000; // 固定重连间隔（W3 默认口径，不做指数退避）
+constexpr int  kReconnectIntervalMs  = 2000; // 固定重连间隔（W3 默认口径，不做指数退避）
+constexpr std::size_t kMaxPendingAlerts = 32; // 待确认 / 待补发告警队列上限，超出丢最旧
 } // namespace
 
 Reporter::Reporter(QObject* parent)
@@ -109,16 +113,44 @@ void Reporter::sendSegment(quint32 deviceId, quint8 channel, const monitor::Reco
 
 void Reporter::sendAlert(const monitor::Alert& alert)
 {
-    if (m_state != State::Registered) {
-        return;
-    }
     const auto payload = monitor::serializeAlert(alert);
     if (payload.empty()) {
         return;
     }
-    sendRaw(monitor::Cmd::AlertReport, alert.deviceId, alert.channel,
-            m_sequence.next(), payload);
-    // TODO 步骤 5：平台告警 ACK 回包配对后，按结果发 alertSent(alarmId, ok)。
+
+    // 未进入 Registered：告警属关键事件，不丢弃，入有界队列待重连重注册后补发。
+    if (m_state != State::Registered) {
+        enqueueAlert(alert, monitor::SEQ_INVALID);
+        return;
+    }
+
+    const quint32 seq = m_sequence.next();
+    sendRaw(monitor::Cmd::AlertReport, alert.deviceId, alert.channel, seq, payload);
+    enqueueAlert(alert, seq);
+}
+
+void Reporter::enqueueAlert(const monitor::Alert& alert, quint32 seq)
+{
+    if (m_pendingAlerts.size() >= kMaxPendingAlerts) {
+        qWarning("[Reporter] pending alerts full (%zu), drop oldest alarmId=%u",
+                 kMaxPendingAlerts, m_pendingAlerts.front().alert.alarmId);
+        m_pendingAlerts.erase(m_pendingAlerts.begin());
+    }
+    m_pendingAlerts.push_back(PendingAlert{seq, alert});
+}
+
+void Reporter::flushPendingAlerts()
+{
+    for (auto& item : m_pendingAlerts) {
+        const auto payload = monitor::serializeAlert(item.alert);
+        if (payload.empty()) {
+            continue;
+        }
+        const quint32 seq = m_sequence.next();
+        sendRaw(monitor::Cmd::AlertReport, item.alert.deviceId, item.alert.channel,
+                seq, payload);
+        item.seq = seq;
+    }
 }
 
 void Reporter::ackCommand(quint32 seq, quint8 resultCode, const QString& message)
@@ -228,7 +260,11 @@ void Reporter::handleFrame(const monitor::DecodedFrame& frame)
         handleRegisterAck(frame);
         break;
     case static_cast<std::uint16_t>(monitor::Cmd::CmdPush):
-        // TODO 步骤 5：解析指令 / 配置，发 configReceived / commandReceived。
+        handleCmdPush(frame);
+        break;
+    case static_cast<std::uint16_t>(monitor::Cmd::CmdAck):
+        // 平台对告警上报的应答（契约 3.2 告警回 0x0020），按 seq 配对待确认告警。
+        handleAlertAck(frame);
         break;
     default:
         break;
@@ -251,8 +287,47 @@ void Reporter::handleRegisterAck(const monitor::DecodedFrame& frame)
     if (m_registered) {
         enterState(State::Registered);
         startHeartbeat();
+        flushPendingAlerts(); // 重连重注册成功，补发断连期间缓存的未确认告警
     }
     emit registered(deviceId, resultCode);
+}
+
+void Reporter::handleCmdPush(const monitor::DecodedFrame& frame)
+{
+    monitor::Reader reader(frame.payload.data(), frame.payload.size());
+    monitor::Config cfg;
+    if (!monitor::parseConfig(reader, cfg)) {
+        // 载荷非法：回 BadParam ACK，seq 回填原指令序号。
+        ackCommand(frame.seq, static_cast<std::uint8_t>(monitor::ResultCode::BadParam),
+                   QStringLiteral("bad config payload"));
+        return;
+    }
+
+    emit configReceived(cfg);
+    // cmdType 暂占位 0：指令类型枚举待 W6 ConfigCenter 定义后细化。
+    emit commandReceived(frame.seq, 0, cfg);
+    ackCommand(frame.seq, static_cast<std::uint8_t>(monitor::ResultCode::Ok));
+}
+
+void Reporter::handleAlertAck(const monitor::DecodedFrame& frame)
+{
+    monitor::Reader reader(frame.payload.data(), frame.payload.size());
+    std::uint8_t resultCode = 0;
+    std::string  message;
+    if (!monitor::parseAck(reader, resultCode, message)) {
+        return;
+    }
+
+    const bool ok = (resultCode == static_cast<std::uint8_t>(monitor::ResultCode::Ok));
+    const auto it = std::find_if(m_pendingAlerts.begin(), m_pendingAlerts.end(),
+                                 [&](const PendingAlert& p) { return p.seq == frame.seq; });
+    if (it == m_pendingAlerts.end()) {
+        return; // 未配对：已出队或补发后旧 seq 应答，忽略。
+    }
+
+    const quint32 alarmId = it->alert.alarmId;
+    m_pendingAlerts.erase(it);
+    emit alertSent(alarmId, ok);
 }
 
 void Reporter::startHeartbeat()

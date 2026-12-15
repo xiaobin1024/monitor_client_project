@@ -68,12 +68,24 @@ private slots:
 private:
     enum class State { Idle, Connecting, Connected, Registered };
 
+    // 待确认告警：已发出等平台 ACK / 断连期间缓存待补发。seq 用于与平台 ACK 配对。
+    struct PendingAlert {
+        quint32            seq = monitor::SEQ_INVALID;
+        monitor::Alert     alert;
+    };
+
     void enterState(State s);
     // 按契约帧结构拼装并写入 socket；未连接时为空操作。
     void sendRaw(monitor::Cmd cmd, quint32 deviceId, quint8 channel,
                  quint32 seq, const std::vector<std::uint8_t>& payload);
     void handleFrame(const monitor::DecodedFrame& frame);
     void handleRegisterAck(const monitor::DecodedFrame& frame);
+    void handleCmdPush(const monitor::DecodedFrame& frame);
+    void handleAlertAck(const monitor::DecodedFrame& frame);
+    // 入队一条告警（有界，超出丢最旧）；Registered 态由 sendAlert 立即发出并入队。
+    void enqueueAlert(const monitor::Alert& alert, quint32 seq);
+    // 重连重注册成功后，补发队列中尚未确认的告警（重新分配序号）。
+    void flushPendingAlerts();
     void startHeartbeat();
     void stopHeartbeat();
 
@@ -93,6 +105,8 @@ private:
     quint32        m_pendingRegisterSeq = monitor::SEQ_INVALID;
     quint32        m_deviceId = 0;
     bool           m_registered = false;
+
+    std::vector<PendingAlert> m_pendingAlerts; // 待确认 / 待补发告警队列（有界）
 };
 
 } // namespace devsim
