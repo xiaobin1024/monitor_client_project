@@ -28,7 +28,7 @@ endif()
 find_package(GTest CONFIG REQUIRED)
 
 # 采集端帧源测试依赖 Qt6::Gui（QImage / QPainter / QColor）；Reporter 回环依赖 Network/Test。
-find_package(Qt6 REQUIRED COMPONENTS Gui Network Test)
+find_package(Qt6 REQUIRED COMPONENTS Gui Multimedia Network Test)
 
 # 测试产物统一输出目录
 set(TEST_OUTPUT_DIR "${CMAKE_BINARY_DIR}/bin/tests")
@@ -244,6 +244,68 @@ add_test(NAME "integration/tst_reporter"
          COMMAND test_tst_reporter
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("integration/tst_reporter" PROPERTIES TIMEOUT 60)
+
+# ---------- DeviceSession 装配闭环集成测试（编入被测源码，离屏回环桩） ----------
+add_executable(test_tst_device_session
+    "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_device_session.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/device_session.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/reporter.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/device_manager.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/frame_source_factory.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/virtual_source.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/src/camera_source.cpp"
+    "${CMAKE_SOURCE_DIR}/device_simulator/include/device_simulator/camera_source.h"
+    "${CMAKE_SOURCE_DIR}/device_simulator/include/device_simulator/reporter.h"
+    "${CMAKE_SOURCE_DIR}/device_simulator/include/device_simulator/device_session.h"
+)
+
+target_include_directories(test_tst_device_session PRIVATE
+    "${CMAKE_SOURCE_DIR}/device_simulator/include"
+)
+
+target_link_libraries(test_tst_device_session PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Multimedia
+    Qt6::Network
+    Qt6::Test
+    GTest::gtest
+)
+
+set_target_properties(test_tst_device_session PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_device_session POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_device_session>
+            "$<TARGET_FILE_DIR:test_tst_device_session>"
+            COMMAND_EXPAND_LISTS
+            VERBATIM)
+
+add_custom_command(TARGET test_tst_device_session POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:test_tst_device_session>/platforms"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_qt6_prefix}/plugins/platforms/qoffscreen.dll"
+            "$<TARGET_FILE_DIR:test_tst_device_session>/platforms/"
+            VERBATIM)
+
+# JPEG 编码插件：QImageWriter 写 JPEG 依赖 imageformats/qjpeg.dll，缺则编码静默失败。
+add_custom_command(TARGET test_tst_device_session POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:test_tst_device_session>/imageformats"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_qt6_prefix}/plugins/imageformats/qjpeg.dll"
+            "$<TARGET_FILE_DIR:test_tst_device_session>/imageformats/"
+            VERBATIM)
+
+add_test(NAME "integration/tst_device_session"
+         COMMAND test_tst_device_session
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("integration/tst_device_session" PROPERTIES TIMEOUT 60)
 
 # ============================================================================
 # 摄像头源本机手工测试（外设相关）
