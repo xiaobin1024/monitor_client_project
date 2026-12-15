@@ -8,11 +8,13 @@ add_executable(device_simulator
     src/main.cpp
     src/virtual_source.cpp
     src/camera_source.cpp
+    src/frame_source_factory.cpp
     src/device_manager.cpp
     src/reporter.cpp
     include/device_simulator/iframe_source.h
     include/device_simulator/virtual_source.h
     include/device_simulator/camera_source.h
+    include/device_simulator/frame_source_factory.h
     include/device_simulator/device_manager.h
     include/device_simulator/reporter.h
 )
