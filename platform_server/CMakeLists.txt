@@ -1,8 +1,20 @@
 # 平台服务：接入网关、设备目录、多路分发、录像索引、告警汇聚、配置下发
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 REQUIRED COMPONENTS Core Network)
+
 add_executable(platform_server
     src/main.cpp
+    src/session.cpp
+    include/platform/session.h
 )
 
-target_link_libraries(platform_server PRIVATE monitor_shared)
+target_include_directories(platform_server PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
 
-# 后续模块开发按需链接：Qt6::Network Qt6::Sql Threads::Threads
+target_link_libraries(platform_server PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+)

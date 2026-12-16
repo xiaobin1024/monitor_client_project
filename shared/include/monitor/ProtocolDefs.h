@@ -54,6 +54,13 @@ enum class AlertStatus : std::uint8_t {
     Acked   = 1, // 已确认
 };
 
+// 平台会话角色（契约接入层）：接入瞬间未定型，按首帧命令码判定。
+enum class SessionRole : std::uint8_t {
+    Unknown = 0, // 尚未收到可判定角色的首帧
+    Device  = 1, // 采集端会话
+    Client  = 2, // 查看端会话
+};
+
 } // namespace monitor
 
 #endif // MONITOR_PROTOCOLDEFS_H
