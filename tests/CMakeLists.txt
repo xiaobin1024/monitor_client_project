@@ -245,6 +245,42 @@ add_test(NAME "integration/tst_reporter"
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("integration/tst_reporter" PROPERTIES TIMEOUT 60)
 
+# ---------- 平台 Session 单连接回环测试（编入被测源码，Core/Network/Test） ----------
+add_executable(test_tst_session
+    "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_session.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/session.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/session.h"
+)
+
+target_include_directories(test_tst_session PRIVATE
+    "${CMAKE_SOURCE_DIR}/platform_server/include"
+)
+
+target_link_libraries(test_tst_session PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    Qt6::Test
+    GTest::gtest
+)
+
+set_target_properties(test_tst_session PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_session POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_session>
+            "$<TARGET_FILE_DIR:test_tst_session>"
+    COMMAND_EXPAND_LISTS
+    VERBATIM)
+
+add_test(NAME "integration/tst_session"
+         COMMAND test_tst_session
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("integration/tst_session" PROPERTIES TIMEOUT 60)
+
 # ---------- DeviceSession 装配闭环集成测试（编入被测源码，离屏回环桩） ----------
 add_executable(test_tst_device_session
     "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_device_session.cpp"
