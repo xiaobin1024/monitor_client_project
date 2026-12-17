@@ -6,7 +6,9 @@ find_package(Qt6 REQUIRED COMPONENTS Core Network)
 add_executable(platform_server
     src/main.cpp
     src/session.cpp
+    src/gateway.cpp
     include/platform/session.h
+    include/platform/gateway.h
 )
 
 target_include_directories(platform_server PRIVATE
