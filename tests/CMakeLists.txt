@@ -381,6 +381,86 @@ add_test(NAME "integration/tst_device_session"
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("integration/tst_device_session" PROPERTIES TIMEOUT 60)
 
+# ---------- DeviceRegistry 单元表操作测试（编入被测源码，Core/Network） ----------
+add_executable(test_tst_device_registry
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/tst_device_registry.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/registry.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/gateway.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/session.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/registry.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/gateway.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/session.h"
+)
+
+target_include_directories(test_tst_device_registry PRIVATE
+    "${CMAKE_SOURCE_DIR}/platform_server/include"
+)
+
+target_link_libraries(test_tst_device_registry PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(test_tst_device_registry PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_device_registry POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_device_registry>
+            "$<TARGET_FILE_DIR:test_tst_device_registry>"
+    COMMAND_EXPAND_LISTS
+    VERBATIM)
+
+add_test(NAME "unit/tst_device_registry"
+         COMMAND test_tst_device_registry
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("unit/tst_device_registry" PROPERTIES TIMEOUT 60)
+
+# ---------- DeviceRegistry 集成信号承接与目录应答回环测试（Gateway+Registry） ----------
+add_executable(test_tst_registry
+    "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_registry.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/registry.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/gateway.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/session.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/registry.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/gateway.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/session.h"
+)
+
+target_include_directories(test_tst_registry PRIVATE
+    "${CMAKE_SOURCE_DIR}/platform_server/include"
+)
+
+target_link_libraries(test_tst_registry PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    Qt6::Test
+    GTest::gtest
+)
+
+set_target_properties(test_tst_registry PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_registry POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_registry>
+            "$<TARGET_FILE_DIR:test_tst_registry>"
+    COMMAND_EXPAND_LISTS
+    VERBATIM)
+
+add_test(NAME "integration/tst_registry"
+         COMMAND test_tst_registry
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("integration/tst_registry" PROPERTIES TIMEOUT 60)
+
 # ============================================================================
 # 摄像头源本机手工测试（外设相关）
 #

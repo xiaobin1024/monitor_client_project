@@ -224,3 +224,51 @@ TEST(PayloadCodec, OversizeFramePayload_ReturnsEmpty) {
     const auto bytes = serializeFramePayload(1ull, 1, nullptr, oversize);
     EXPECT_TRUE(bytes.empty());
 }
+
+// TC-PROTO-PC-011：多设备目录列表往返，数量与逐台字段一致
+TEST(PayloadCodec, DeviceListRoundTrip_Multi) {
+    std::vector<Device> in;
+    in.push_back(makeSampleDevice());
+    Device b = makeSampleDevice();
+    b.deviceId = 1002;
+    b.name = "后院摄像头";
+    b.location = "后排围墙";
+    b.ip = "192.168.1.22";
+    b.fps = 12;
+    in.push_back(b);
+
+    const auto bytes = serializeDeviceList(in);
+    Reader r(bytes.data(), bytes.size());
+    std::vector<Device> out;
+    ASSERT_TRUE(parseDeviceList(r, out));
+
+    ASSERT_EQ(out.size(), 2u);
+    EXPECT_EQ(out[0].deviceId, 1001u);
+    EXPECT_EQ(out[0].name, "前门摄像头");
+    EXPECT_EQ(out[0].fps, 10u);
+    EXPECT_EQ(out[1].deviceId, 1002u);
+    EXPECT_EQ(out[1].name, "后院摄像头");
+    EXPECT_EQ(out[1].fps, 12u);
+}
+
+// TC-PROTO-PC-012：空目录列表往返，数量 0、列表为空
+TEST(PayloadCodec, DeviceListRoundTrip_Empty) {
+    const auto bytes = serializeDeviceList({});
+    Reader r(bytes.data(), bytes.size());
+    std::vector<Device> out;
+    ASSERT_TRUE(parseDeviceList(r, out));
+    EXPECT_TRUE(out.empty());
+}
+
+// TC-PROTO-PC-013：列表载荷截断（声明 2 台但只够 1 台）解析失败，不越界
+TEST(PayloadCodec, DeviceListTruncated_FailsSafely) {
+    std::vector<Device> in{makeSampleDevice(), makeSampleDevice()};
+    const auto full = serializeDeviceList(in);
+    ASSERT_GE(full.size(), 12u);
+
+    // 砍掉末台末尾若干字节，末台字段不完整
+    const std::vector<std::uint8_t> truncated(full.begin(), full.end() - 10);
+    Reader r(truncated.data(), truncated.size());
+    std::vector<Device> out;
+    EXPECT_FALSE(parseDeviceList(r, out));
+}
