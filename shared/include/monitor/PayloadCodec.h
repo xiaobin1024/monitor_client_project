@@ -49,6 +49,10 @@ bool parseAck(Reader& r, std::uint8_t& resultCode, std::string& message);
 std::vector<std::uint8_t> serializeRegisterAck(std::uint32_t deviceId, std::uint8_t resultCode);
 bool parseRegisterAck(Reader& r, std::uint32_t& deviceId, std::uint8_t& resultCode);
 
+// 目录列表载荷（DeviceListResp 应答）：u16 设备数量 + 逐台 Device 序列化。
+std::vector<std::uint8_t> serializeDeviceList(const std::vector<Device>& devices);
+bool parseDeviceList(Reader& r, std::vector<Device>& out);
+
 } // namespace monitor
 
 #endif // MONITOR_PAYLOADCODEC_H

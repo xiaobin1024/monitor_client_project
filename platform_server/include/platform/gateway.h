@@ -44,9 +44,12 @@ public:
     // 现有会话总数（调试 / 测试观察）。
     int sessionCount() const { return static_cast<int>(m_devices.size() + m_clients.size()); }
 
-    // 按设备号定位会话发送；设备未在线返回 false，供后续 Registry / Dispatcher / ConfigCenter 下行。
+    // 按设备号定位会话发送；设备未在线返回 false，内部复用 `sendToSession`。
     bool sendToDevice(quint32 deviceId, monitor::Cmd cmd, quint8 channel, quint32 seq,
                       const std::vector<std::uint8_t>& payload);
+    // 按会话指针定位下发；会话为空 / 未连接返回 false；供 Registry 目录应答、Dispatcher 转发、ConfigCenter 下行到任意会话。
+    bool sendToSession(Session* session, monitor::Cmd cmd, quint32 deviceId, quint8 channel, quint32 seq,
+                       const std::vector<std::uint8_t>& payload);
 
 signals:
     // ---- 设备侧 ----

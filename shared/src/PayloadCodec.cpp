@@ -221,4 +221,36 @@ bool parseRegisterAck(Reader& r, std::uint32_t& deviceId, std::uint8_t& resultCo
     return r.readU32(deviceId) && r.readU8(resultCode);
 }
 
+// ---------------- 目录列表载荷（DeviceListResp） ----------------
+
+std::vector<std::uint8_t> serializeDeviceList(const std::vector<Device>& devices) {
+    if (devices.size() > std::numeric_limits<std::uint16_t>::max()) {
+        return {}; // 数量超出 u16 上限，本层不截断
+    }
+    Writer w;
+    w.putU16(static_cast<std::uint16_t>(devices.size()));
+    for (const auto& d : devices) {
+        const auto bytes = serializeDevice(d);
+        w.putBytes(bytes.data(), bytes.size());
+    }
+    return w.release();
+}
+
+bool parseDeviceList(Reader& r, std::vector<Device>& out) {
+    out.clear();
+    std::uint16_t count = 0;
+    if (!r.readU16(count)) {
+        return false;
+    }
+    out.reserve(count);
+    for (std::uint16_t i = 0; i < count; ++i) {
+        Device d;
+        if (!parseDevice(r, d)) {
+            return false;
+        }
+        out.push_back(std::move(d));
+    }
+    return true;
+}
+
 } // namespace monitor

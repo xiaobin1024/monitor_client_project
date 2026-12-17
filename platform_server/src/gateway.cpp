@@ -55,11 +55,16 @@ Session* Gateway::deviceSession(quint32 deviceId) const
 bool Gateway::sendToDevice(quint32 deviceId, monitor::Cmd cmd, quint8 channel, quint32 seq,
                            const std::vector<std::uint8_t>& payload)
 {
-    Session* s = deviceSession(deviceId);
-    if (!s) {
+    return sendToSession(deviceSession(deviceId), cmd, deviceId, channel, seq, payload);
+}
+
+bool Gateway::sendToSession(Session* session, monitor::Cmd cmd, quint32 deviceId, quint8 channel, quint32 seq,
+                            const std::vector<std::uint8_t>& payload)
+{
+    if (!session || !session->isConnected()) {
         return false;
     }
-    s->send(cmd, deviceId, channel, seq, payload);
+    session->send(cmd, deviceId, channel, seq, payload);
     return true;
 }
 
