@@ -8,9 +8,11 @@ add_executable(platform_server
     src/session.cpp
     src/gateway.cpp
     src/registry.cpp
+    src/dispatcher.cpp
     include/platform/session.h
     include/platform/gateway.h
     include/platform/registry.h
+    include/platform/dispatcher.h
 )
 
 target_include_directories(platform_server PRIVATE
