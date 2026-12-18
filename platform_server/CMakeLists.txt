@@ -1,7 +1,7 @@
 # 平台服务：接入网关、设备目录、多路分发、录像索引、告警汇聚、配置下发
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Network)
+find_package(Qt6 REQUIRED COMPONENTS Core Network Sql)
 
 add_executable(platform_server
     src/main.cpp
@@ -9,10 +9,12 @@ add_executable(platform_server
     src/gateway.cpp
     src/registry.cpp
     src/dispatcher.cpp
+    src/recordstore.cpp
     include/platform/session.h
     include/platform/gateway.h
     include/platform/registry.h
     include/platform/dispatcher.h
+    include/platform/recordstore.h
 )
 
 target_include_directories(platform_server PRIVATE
@@ -23,4 +25,5 @@ target_link_libraries(platform_server PRIVATE
     monitor_shared
     Qt6::Core
     Qt6::Network
+    Qt6::Sql
 )
