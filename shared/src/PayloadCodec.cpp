@@ -221,6 +221,19 @@ bool parseRegisterAck(Reader& r, std::uint32_t& deviceId, std::uint8_t& resultCo
     return r.readU32(deviceId) && r.readU8(resultCode);
 }
 
+// ---------------- 告警确认载荷（客户端→平台） ----------------
+
+std::vector<std::uint8_t> serializeAlertAck(std::uint32_t alarmId, std::uint8_t status) {
+    Writer w;
+    w.putU32(alarmId);
+    w.putU8(status);
+    return w.release();
+}
+
+bool parseAlertAck(Reader& r, std::uint32_t& alarmId, std::uint8_t& status) {
+    return r.readU32(alarmId) && r.readU8(status);
+}
+
 // ---------------- 目录列表载荷（DeviceListResp） ----------------
 
 std::vector<std::uint8_t> serializeDeviceList(const std::vector<Device>& devices) {

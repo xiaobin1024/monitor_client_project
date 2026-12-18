@@ -186,9 +186,16 @@ void Gateway::onSessionFrame(quint16 cmdRaw, quint32 deviceId, quint8 channel, q
     case monitor::Cmd::PlaybackQuery:
         emit playbackQueryReceived(session, deviceId, channel, 0, 0, seq);
         return;
-    case monitor::Cmd::AlertAck:
-        emit alertAckReceived(session, 0, seq);
+    case monitor::Cmd::AlertAck: {
+        std::uint32_t alarmId = 0;
+        std::uint8_t ackStatus = 0;
+        if (!monitor::parseAlertAck(reader, alarmId, ackStatus)) {
+            qWarning("[Gateway] 告警确认载荷解析失败，丢弃");
+            return;
+        }
+        emit alertAckReceived(session, alarmId, seq);
         return;
+    }
     case monitor::Cmd::ConfigApply: {
         monitor::Config config;
         if (!monitor::parseConfig(reader, config)) {
