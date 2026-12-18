@@ -638,6 +638,86 @@ add_test(NAME "integration/tst_recordstore_loop"
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("integration/tst_recordstore_loop" PROPERTIES TIMEOUT 60)
 
+# ---------- AlertCenter 单元表操作测试（编入被测源码，Core/Network） ----------
+add_executable(test_tst_alertcenter
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/tst_alertcenter.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/alertcenter.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/gateway.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/session.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/alertcenter.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/gateway.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/session.h"
+)
+
+target_include_directories(test_tst_alertcenter PRIVATE
+    "${CMAKE_SOURCE_DIR}/platform_server/include"
+)
+
+target_link_libraries(test_tst_alertcenter PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(test_tst_alertcenter PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_alertcenter POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_alertcenter>
+            "$<TARGET_FILE_DIR:test_tst_alertcenter>"
+            COMMAND_EXPAND_LISTS
+            VERBATIM)
+
+add_test(NAME "unit/tst_alertcenter"
+         COMMAND test_tst_alertcenter
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("unit/tst_alertcenter" PROPERTIES TIMEOUT 60)
+
+# ---------- AlertCenter 集成信号承接与告警广播回环测试（Gateway+AlertCenter） ----------
+add_executable(test_tst_alertcenter_loop
+    "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_alertcenter_loop.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/alertcenter.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/gateway.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/session.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/alertcenter.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/gateway.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/session.h"
+)
+
+target_include_directories(test_tst_alertcenter_loop PRIVATE
+    "${CMAKE_SOURCE_DIR}/platform_server/include"
+)
+
+target_link_libraries(test_tst_alertcenter_loop PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    Qt6::Test
+    GTest::gtest
+)
+
+set_target_properties(test_tst_alertcenter_loop PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_alertcenter_loop POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_alertcenter_loop>
+            "$<TARGET_FILE_DIR:test_tst_alertcenter_loop>"
+            COMMAND_EXPAND_LISTS
+            VERBATIM)
+
+add_test(NAME "integration/tst_alertcenter_loop"
+         COMMAND test_tst_alertcenter_loop
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("integration/tst_alertcenter_loop" PROPERTIES TIMEOUT 60)
+
 # ============================================================================
 # 摄像头源本机手工测试（外设相关）
 #
