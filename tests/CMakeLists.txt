@@ -461,6 +461,86 @@ add_test(NAME "integration/tst_registry"
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("integration/tst_registry" PROPERTIES TIMEOUT 60)
 
+# ---------- StreamDispatcher 单元订阅表操作测试（编入被测源码，Core/Network） ----------
+add_executable(test_tst_dispatcher
+    "${CMAKE_CURRENT_SOURCE_DIR}/unit/tst_dispatcher.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/dispatcher.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/gateway.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/session.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/dispatcher.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/gateway.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/session.h"
+)
+
+target_include_directories(test_tst_dispatcher PRIVATE
+    "${CMAKE_SOURCE_DIR}/platform_server/include"
+)
+
+target_link_libraries(test_tst_dispatcher PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(test_tst_dispatcher PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_dispatcher POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_dispatcher>
+            "$<TARGET_FILE_DIR:test_tst_dispatcher>"
+    COMMAND_EXPAND_LISTS
+    VERBATIM)
+
+add_test(NAME "unit/tst_dispatcher"
+         COMMAND test_tst_dispatcher
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("unit/tst_dispatcher" PROPERTIES TIMEOUT 60)
+
+# ---------- StreamDispatcher 集成订阅/转发回环测试（Gateway+Dispatcher） ----------
+add_executable(test_tst_dispatcher_loop
+    "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_dispatcher_loop.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/dispatcher.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/gateway.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/session.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/dispatcher.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/gateway.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/session.h"
+)
+
+target_include_directories(test_tst_dispatcher_loop PRIVATE
+    "${CMAKE_SOURCE_DIR}/platform_server/include"
+)
+
+target_link_libraries(test_tst_dispatcher_loop PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    Qt6::Test
+    GTest::gtest
+)
+
+set_target_properties(test_tst_dispatcher_loop PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_dispatcher_loop POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_dispatcher_loop>
+            "$<TARGET_FILE_DIR:test_tst_dispatcher_loop>"
+    COMMAND_EXPAND_LISTS
+    VERBATIM)
+
+add_test(NAME "integration/tst_dispatcher_loop"
+         COMMAND test_tst_dispatcher_loop
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("integration/tst_dispatcher_loop" PROPERTIES TIMEOUT 60)
+
 # ============================================================================
 # 摄像头源本机手工测试（外设相关）
 #
