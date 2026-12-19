@@ -492,17 +492,18 @@ TEST(Gateway, PlaybackQueryDispatched)
     EXPECT_EQ(h.plays[0].seq, 24u);
 }
 
-// TC-INT-GW-018：告警确认分发（alarmId 本批占位 0）
+// TC-INT-GW-018：告警确认分发，载荷解析出真实 alarmId
 TEST(Gateway, AlertAckDispatched)
 {
     H h;
     ASSERT_TRUE(h.listen());
     QTcpSocket* s = h.connectClient();
-    h.send(s, Cmd::AlertAck, 3001, 1, 25, {});
+    h.send(s, Cmd::AlertAck, 3001, 1, 25,
+           serializeAlertAck(7, static_cast<std::uint8_t>(AlertStatus::Acked)));
 
     ASSERT_TRUE(h.waitUntil([&] { return !h.acks.empty(); }, 3000));
     ASSERT_EQ(h.acks.size(), 1u);
-    EXPECT_EQ(h.acks[0].alarmId, 0u);
+    EXPECT_EQ(h.acks[0].alarmId, 7u);
     EXPECT_EQ(h.acks[0].seq, 25u);
 }
 
