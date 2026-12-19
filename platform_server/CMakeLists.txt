@@ -11,12 +11,14 @@ add_executable(platform_server
     src/dispatcher.cpp
     src/recordstore.cpp
     src/alertcenter.cpp
+    src/configcenter.cpp
     include/platform/session.h
     include/platform/gateway.h
     include/platform/registry.h
     include/platform/dispatcher.h
     include/platform/recordstore.h
     include/platform/alertcenter.h
+    include/platform/configcenter.h
 )
 
 target_include_directories(platform_server PRIVATE

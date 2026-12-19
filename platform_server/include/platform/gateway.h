@@ -85,6 +85,8 @@ signals:
     void alertAckReceived(Session* session, quint32 alarmId, quint32 seq);
     // 配置下发请求到达。
     void configApplyReceived(Session* session, quint32 deviceId, const monitor::Config& config);
+    // 指令 ACK 到达（ConfigCenter 配对出队）。
+    void commandAckReceived(Session* session, quint32 seq, std::uint8_t resultCode);
 
     // ---- 通用 ----
     // 任意会话关闭（设备 / 客户端统一清理入口）。

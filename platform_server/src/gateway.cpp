@@ -162,9 +162,16 @@ void Gateway::onSessionFrame(quint16 cmdRaw, quint32 deviceId, quint8 channel, q
             emit alertReported(session, alert);
             return;
         }
-        case monitor::Cmd::CmdAck:
-            // 指令 ACK 配对出队归后续 ConfigCenter / Reporter 对接模块，本批不转信号。
+        case monitor::Cmd::CmdAck: {
+            std::uint8_t resultCode = 0;
+            std::string  message;
+            if (!monitor::parseAck(reader, resultCode, message)) {
+                qWarning("[Gateway] 指令 ACK 载荷解析失败，丢弃");
+                return;
+            }
+            emit commandAckReceived(session, seq, resultCode);
             return;
+        }
         default:
             qWarning("[Gateway] 设备侧未处理命令码 0x%04X，丢弃", cmdRaw);
             return;
