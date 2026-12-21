@@ -12,6 +12,7 @@ add_executable(platform_server
     src/recordstore.cpp
     src/alertcenter.cpp
     src/configcenter.cpp
+    src/platform_assembly.cpp
     include/platform/session.h
     include/platform/gateway.h
     include/platform/registry.h
@@ -19,6 +20,7 @@ add_executable(platform_server
     include/platform/recordstore.h
     include/platform/alertcenter.h
     include/platform/configcenter.h
+    include/platform/platform_assembly.h
 )
 
 target_include_directories(platform_server PRIVATE
