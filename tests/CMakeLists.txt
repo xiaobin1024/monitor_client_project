@@ -798,6 +798,67 @@ add_test(NAME "integration/tst_configcenter_loop"
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("integration/tst_configcenter_loop" PROPERTIES TIMEOUT 60)
 
+# ---------- 平台装配体回环集成测试（Gateway + 全部下游模块，装配类统一接线） ----------
+# 编入平台全部被测源码；自带 QCoreApplication/main，不链 gtest_main；AUTOMOC；
+# RecordStore 依赖 SQLite，POST_BUILD 部署 qsqlite.dll。
+add_executable(test_tst_platform_assembly
+    "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_platform_assembly.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/platform_assembly.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/registry.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/dispatcher.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/recordstore.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/alertcenter.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/configcenter.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/gateway.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/src/session.cpp"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/platform_assembly.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/registry.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/dispatcher.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/recordstore.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/alertcenter.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/configcenter.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/gateway.h"
+    "${CMAKE_SOURCE_DIR}/platform_server/include/platform/session.h"
+)
+
+target_include_directories(test_tst_platform_assembly PRIVATE
+    "${CMAKE_SOURCE_DIR}/platform_server/include"
+)
+
+target_link_libraries(test_tst_platform_assembly PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    Qt6::Sql
+    Qt6::Test
+    GTest::gtest
+)
+
+set_target_properties(test_tst_platform_assembly PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_platform_assembly POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_platform_assembly>
+            "$<TARGET_FILE_DIR:test_tst_platform_assembly>"
+    COMMAND_EXPAND_LISTS
+    VERBATIM)
+
+add_custom_command(TARGET test_tst_platform_assembly POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:test_tst_platform_assembly>/sqldrivers"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_qt6_prefix}/plugins/sqldrivers/qsqlite.dll"
+            "$<TARGET_FILE_DIR:test_tst_platform_assembly>/sqldrivers/"
+    VERBATIM)
+
+add_test(NAME "integration/tst_platform_assembly"
+         COMMAND test_tst_platform_assembly
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("integration/tst_platform_assembly" PROPERTIES TIMEOUT 60)
+
 # ============================================================================
 # 摄像头源本机手工测试（外设相关）
 #
