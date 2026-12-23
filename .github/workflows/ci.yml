@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# ----------------------------------------------------------------------------
+# 多路网络视频监控客户端：Windows 单作业门禁
+#   编译三进程（device_simulator / platform_server / monitor_client）+ 测试可执行文件，
+#   运行已注册 CTest 目标（unit / protocol / integration 本地回环）。
+#
+# 口径说明（参照既有网络词典工程 CI 经验，避免重复踩坑）：
+#   - Qt 6.6.3 Windows 仓库仅提供 msvc2019_64 / msvc2019_arm64 / mingw，
+#     没有 msvc2022_64；arch 必须填 win64_msvc2019_64，填不存在的架构会导致
+#     包清单为空、qt_base 找不到。
+#   - 先固定 Python 3.12 并关闭 action 内置 setup-python，复用该解释器跑 aqtinstall，
+#     避免被分到尚未进入 aqtinstall 测试矩阵的新 Python 版本。
+#   - 加载 MSVC(cl) x64 环境：不加载 VS 环境时 Ninja 会按 PATH 落到自带 MinGW g++，
+#     链接期符号全部对不上。
+#   - 依赖缓存：Qt SDK 由 install-qt-action cache:true 缓存；vcpkg 备份 installed 产物
+#     与 downloads 下载包。克隆根 vcpkg 本体每次重建、不纳入缓存，否则 restore 解压进
+#     克隆根会使其变为非空目录，后续 git clone 报 "already exists and is not an empty directory"。
+#   - 无头 runner 无交互桌面：QT_QPA_PLATFORM=offscreen，避免创建原生窗口段错误；
+#     离屏平台插件由 tests CMake POST_BUILD 拷贝到测试 exe 目录。
+#   - 摄像头手工测试（BUILD_CAMERA_TESTS）默认 OFF，本工作流不传该开关：
+#     对应目标不编译、不注册 CTest，ctest 不会执行。
+#   - 集成回环走进程内 127.0.0.1 桩，不连真实对端 / 外部服务，无需起服务实例。
+# ----------------------------------------------------------------------------
+
+jobs:
+  build-and-test:
+    name: Windows 构建与单元/协议/回环测试
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Python 3.12（供 aqtinstall 使用）
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 安装 Qt 6.6.3 (msvc2019_64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.6.3
+          host: windows
+          target: desktop
+          arch: win64_msvc2019_64
+          # Multimedia 是附加组件，需显式 -m；Sql 属 qtbase Essential 核心模块，随基础安装，
+          # 不在附加模块列表中（写 qtsql 会被 aqtinstall 判为未知模块）。
+          modules: 'qtmultimedia'
+          setup-python: false
+          # 缓存已下载解压的 Qt SDK：同版本/架构/模块命中后跳过整段下载安装。
+          cache: true
+
+      - name: 安装 Ninja
+        run: choco install ninja -y --no-progress
+
+      - name: 加载 MSVC 开发环境（x64）
+        uses: ilammy/msvc-dev-cmd@v1
+
+      # vcpkg 缓存：备份 installed（已编译/安装好的产物）与 downloads（下载的源码/压缩包）。
+      # 命中后 vcpkg 检测端口已满足即跳过编译与重复下载；克隆根 vcpkg 本体每次重建、不缓存
+      # （避免 restore 解压进克隆根使其非空，导致 git clone 报 already exists and is not empty）。
+      - name: 缓存 vcpkg 依赖（installed 产物 + downloads 下载包）
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-${{ runner.os }}-x64-windows-gtest-v3
+          restore-keys: |
+            vcpkg-${{ runner.os }}-x64-windows-
+
+      - name: 安装 vcpkg 依赖（gtest，x64-windows 动态 /MD）
+        shell: pwsh
+        run: |
+          $vcpkgRoot = "$env:RUNNER_TEMP\vcpkg"
+          $cacheRoot = "$env:RUNNER_TEMP\vcpkg-cache"
+
+          # 克隆根每次重建、不纳入缓存；先清残留，保证 git clone 目标为空目录。
+          if (Test-Path $vcpkgRoot) { Remove-Item -Recurse -Force $vcpkgRoot }
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
+          & "$vcpkgRoot\bootstrap-vcpkg.bat" -disableMetrics
+
+          # 缓存命中：把 installed 产物与 downloads 下载包放回克隆根，
+          # vcpkg 检测端口已满足即跳过编译，downloads 命中则跳过源码包重复下载。
+          foreach ($part in @('installed', 'downloads')) {
+              $src = Join-Path $cacheRoot $part
+              if (Test-Path $src) {
+                  New-Item -ItemType Directory -Force (Join-Path $vcpkgRoot $part) | Out-Null
+                  Copy-Item -Recurse -Force "$src\*" (Join-Path $vcpkgRoot $part)
+              }
+          }
+          & "$vcpkgRoot\vcpkg.exe" install gtest --triplet x64-windows
+
+          # 回写缓存目录，供 Post 缓存步骤保存。
+          if (Test-Path $cacheRoot) { Remove-Item -Recurse -Force $cacheRoot }
+          New-Item -ItemType Directory -Force $cacheRoot | Out-Null
+          foreach ($part in @('installed', 'downloads')) {
+              $dst = Join-Path $vcpkgRoot $part
+              if (Test-Path $dst) { Copy-Item -Recurse $dst (Join-Path $cacheRoot $part) }
+          }
+          echo "VCPKG_ROOT=$vcpkgRoot" >> $env:GITHUB_ENV
+
+      - name: 配置（Ninja + Release + BUILD_TESTING=ON）
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DBUILD_TESTING=ON `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake"
+
+      - name: 编译全部目标（三进程 + 测试可执行文件）
+        shell: pwsh
+        run: cmake --build build -j"$env:NUMBER_OF_PROCESSORS"
+
+      - name: CTest（offscreen 无头；摄像头手工测试默认不编译不注册）
+        shell: pwsh
+        working-directory: build
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir . -C Release --output-on-failure --timeout 180
