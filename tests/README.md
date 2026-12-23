@@ -25,7 +25,7 @@
 | `unit/tst_frame_source_factory.cpp` | TC-UT | 帧源工厂类型分发：Virtual 造虚拟源可取帧、未实现 File 回退虚拟源、Camera 造摄像头源实例（构造层不枚举外设） |
 | `protocol/tst_frame_codec.cpp` | TC-PROTO | 编解码往返字段与载荷一致；粘包两帧连取；半包分段等待；篡改载荷丢弃计数；前导残字节魔数定位；空载荷；版本不符丢弃；超长载荷长度保留缓冲不崩溃 |
 | `protocol/tst_command_code.cpp` | TC-PROTO | 18 个命令码数值与契约一致；段内编号不重复 |
-| `protocol/tst_payload_codec.cpp` | TC-PROTO | Device/Record/Alert/Config 与心跳/帧/ACK/注册应答载荷往返；截断解析安全；帧长越限保护 |
+| `protocol/tst_payload_codec.cpp` | TC-PROTO | Device/Record/Alert/Config 与心跳/帧/ACK/注册应答/回放查询/回放分片载荷往返；截断解析安全；帧长越限保护 |
 | `integration/tst_reporter.cpp` | TC-INT | 本地 QTcpServer 桩回环：连接建立、注册成功/拒绝往返、帧头与载荷校验、周期心跳、断线半包复位重连、帧/片段/告警上行组帧与未注册门禁、CmdPush 解析分发与 CmdAck 应答、告警 ACK 配对出队与断连缓存补发 |
 | `integration/tst_device_session.cpp` | TC-INT | 装配闭环：注册成功进入采集态、采集上行帧可被收到并反解、断连停采、注册拒绝不上行；桩为本地 QTcpServer 回环 |
 
