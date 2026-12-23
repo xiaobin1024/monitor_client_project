@@ -266,4 +266,76 @@ bool parseDeviceList(Reader& r, std::vector<Device>& out) {
     return true;
 }
 
+// ---------------- 回放查询载荷（客户端→平台 0x0110） ----------------
+
+std::vector<std::uint8_t> serializePlaybackQuery(std::uint32_t deviceId, std::uint8_t channel,
+                                                 std::uint64_t startTs, std::uint64_t endTs) {
+    Writer w;
+    w.putU32(deviceId);
+    w.putU8(channel);
+    w.putU64(startTs);
+    w.putU64(endTs);
+    return w.release();
+}
+
+bool parsePlaybackQuery(Reader& r, std::uint32_t& deviceId, std::uint8_t& channel,
+                        std::uint64_t& startTs, std::uint64_t& endTs) {
+    return r.readU32(deviceId) && r.readU8(channel) && r.readU64(startTs) && r.readU64(endTs);
+}
+
+// ---------------- 回放分片载荷（平台→客户端 0x0111） ----------------
+
+std::vector<std::uint8_t> serializePlaybackSegment(const PlaybackSegmentPayload& seg) {
+    if (seg.frames.size() > std::numeric_limits<std::uint16_t>::max()) {
+        return {}; // 片内帧数超出 u16 上限，本层不截断
+    }
+    Writer w;
+    w.putU32(seg.recordId);
+    w.putU32(seg.deviceId);
+    w.putU8(seg.channel);
+    w.putU64(seg.startTs);
+    w.putU64(seg.endTs);
+    w.putU16(seg.fragmentIndex);
+    w.putU16(seg.fragmentCount);
+    w.putU32(seg.firstFrameSeq);
+    w.putU16(static_cast<std::uint16_t>(seg.frames.size()));
+    for (const auto& f : seg.frames) {
+        if (f.jpeg.size() > std::numeric_limits<std::uint16_t>::max()) {
+            return {}; // 单帧超出 u16 上限，不截断
+        }
+        w.putU64(f.ts);
+        w.putU32(f.frameSeq);
+        w.putU16(static_cast<std::uint16_t>(f.jpeg.size()));
+        w.putBytes(f.jpeg.data(), f.jpeg.size());
+    }
+    return w.release();
+}
+
+bool parsePlaybackSegment(Reader& r, PlaybackSegmentPayload& out) {
+    out.frames.clear();
+    std::uint16_t frameCount = 0;
+
+    if (!r.readU32(out.recordId)) return false;
+    if (!r.readU32(out.deviceId)) return false;
+    if (!r.readU8(out.channel)) return false;
+    if (!r.readU64(out.startTs)) return false;
+    if (!r.readU64(out.endTs)) return false;
+    if (!r.readU16(out.fragmentIndex)) return false;
+    if (!r.readU16(out.fragmentCount)) return false;
+    if (!r.readU32(out.firstFrameSeq)) return false;
+    if (!r.readU16(frameCount)) return false;
+
+    out.frames.reserve(frameCount);
+    for (std::uint16_t i = 0; i < frameCount; ++i) {
+        PlaybackSegmentFrame f;
+        std::uint16_t len = 0;
+        if (!r.readU64(f.ts)) return false;
+        if (!r.readU32(f.frameSeq)) return false;
+        if (!r.readU16(len)) return false;
+        if (!r.readBytes(f.jpeg, len)) return false;
+        out.frames.push_back(std::move(f));
+    }
+    return true;
+}
+
 } // namespace monitor

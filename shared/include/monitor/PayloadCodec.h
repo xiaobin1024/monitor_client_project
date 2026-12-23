@@ -57,6 +57,16 @@ bool parseAlertAck(Reader& r, std::uint32_t& alarmId, std::uint8_t& status);
 std::vector<std::uint8_t> serializeDeviceList(const std::vector<Device>& devices);
 bool parseDeviceList(Reader& r, std::vector<Device>& out);
 
+// 回放查询载荷（客户端→平台 0x0110）：deviceId + channel + 起止时间。
+std::vector<std::uint8_t> serializePlaybackQuery(std::uint32_t deviceId, std::uint8_t channel,
+                                                 std::uint64_t startTs, std::uint64_t endTs);
+bool parsePlaybackQuery(Reader& r, std::uint32_t& deviceId, std::uint8_t& channel,
+                        std::uint64_t& startTs, std::uint64_t& endTs);
+
+// 回放分片载荷（平台→客户端 0x0111）：分片头 + 片内帧序列。
+std::vector<std::uint8_t> serializePlaybackSegment(const PlaybackSegmentPayload& seg);
+bool parsePlaybackSegment(Reader& r, PlaybackSegmentPayload& out);
+
 } // namespace monitor
 
 #endif // MONITOR_PAYLOADCODEC_H

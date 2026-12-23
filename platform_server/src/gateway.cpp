@@ -190,9 +190,19 @@ void Gateway::onSessionFrame(quint16 cmdRaw, quint32 deviceId, quint8 channel, q
     case monitor::Cmd::Unsubscribe:
         emit unsubscribeRequested(session, deviceId, channel, seq);
         return;
-    case monitor::Cmd::PlaybackQuery:
-        emit playbackQueryReceived(session, deviceId, channel, 0, 0, seq);
+    case monitor::Cmd::PlaybackQuery: {
+        std::uint32_t qDeviceId = 0;
+        std::uint8_t  qChannel = 0;
+        std::uint64_t qStart = 0;
+        std::uint64_t qEnd = 0;
+        if (!monitor::parsePlaybackQuery(reader, qDeviceId, qChannel, qStart, qEnd)) {
+            qWarning("[Gateway] 回放查询载荷解析失败，丢弃");
+            return;
+        }
+        emit playbackQueryReceived(session, qDeviceId, qChannel, static_cast<qint64>(qStart),
+                                  static_cast<qint64>(qEnd), seq);
         return;
+    }
     case monitor::Cmd::AlertAck: {
         std::uint32_t alarmId = 0;
         std::uint8_t ackStatus = 0;

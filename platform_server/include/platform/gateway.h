@@ -78,7 +78,7 @@ signals:
     void subscribeRequested(Session* session, quint32 deviceId, quint8 channel, quint32 seq);
     // 退订到达。
     void unsubscribeRequested(Session* session, quint32 deviceId, quint8 channel, quint32 seq);
-    // 回放请求到达（载荷时间戳解析留 W7 客户端联调细化）。
+    // 回放请求到达（已解析设备 / 通道 / 起止时间）。
     void playbackQueryReceived(Session* session, quint32 deviceId, quint8 channel, qint64 startTs,
                               qint64 endTs, quint32 seq);
     // 告警确认到达。

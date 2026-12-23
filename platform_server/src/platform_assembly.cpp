@@ -81,6 +81,8 @@ void PlatformAssembly::wire()
             &m_recordStore, &RecordStore::onPlaybackQueryReceived);
     connect(&m_gateway, &Gateway::deviceFrameReported,
             &m_recordStore, &RecordStore::onFrameReported);
+    connect(&m_gateway, &Gateway::deviceOffline,
+            &m_recordStore, &RecordStore::onDeviceOffline);
 
     // ---- 告警汇聚 AlertCenter：告警上报 / 告警确认 / 离线清空 ----
     connect(&m_gateway, &Gateway::alertReported,
