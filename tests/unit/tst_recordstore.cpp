@@ -215,6 +215,74 @@ TEST(RecordStore, SameRecordIdOverwrites)
     EXPECT_EQ(got[0].frameCount, 2u);
 }
 
+// TC-UT-RS-009：实时帧累积达帧数兜底即落段，索引与读回帧数一致
+TEST(RecordStore, FramesAccumulatedSegmentByCount)
+{
+    QTemporaryDir dir;
+    RecordStore store(nullptr);
+    ASSERT_TRUE(store.init(QDir(dir.path()).filePath("rec.db"),
+                           QDir(dir.path()).filePath("frames")));
+
+    for (quint32 i = 0; i < 120; ++i) {
+        store.onFrameReported(nullptr, 3001, 1, 1000 + i, i,
+                              QByteArray(4, static_cast<char>(i % 256)));
+    }
+
+    const auto got = store.query(3001, 1, 0, 0);
+    ASSERT_EQ(got.size(), 1);
+    EXPECT_EQ(got[0].frameCount, 120u);
+    EXPECT_EQ(store.loadFrames(got[0]).size(), 120);
+}
+
+// TC-UT-RS-010：未达阈值的缓冲在设备离线时落成尾段
+TEST(RecordStore, PendingFlushedOnDeviceOffline)
+{
+    QTemporaryDir dir;
+    RecordStore store(nullptr);
+    ASSERT_TRUE(store.init(QDir(dir.path()).filePath("rec.db"),
+                           QDir(dir.path()).filePath("frames")));
+
+    for (quint32 i = 0; i < 3; ++i) {
+        store.onFrameReported(nullptr, 3001, 1, 1000 + i, i, QByteArray(4, static_cast<char>(i)));
+    }
+    EXPECT_TRUE(store.query(3001, 1, 0, 0).isEmpty()); // 未达阈值，暂不落段
+
+    store.onDeviceOffline(3001, 2);
+    const auto got = store.query(3001, 1, 0, 0);
+    ASSERT_EQ(got.size(), 1);
+    EXPECT_EQ(got[0].frameCount, 3u);
+}
+
+// TC-UT-RS-011：空缓冲离线不产生空片段
+TEST(RecordStore, EmptyBufferOfflineNoSegment)
+{
+    QTemporaryDir dir;
+    RecordStore store(nullptr);
+    ASSERT_TRUE(store.init(QDir(dir.path()).filePath("rec.db"),
+                           QDir(dir.path()).filePath("frames")));
+
+    store.onDeviceOffline(3001, 2);
+    EXPECT_TRUE(store.query(3001, 1, 0, 0).isEmpty());
+}
+
+// TC-UT-RS-012：帧间隔达时间窗即切段，残余尾段在离线时 flush
+TEST(RecordStore, FramesSegmentByTimeWindow)
+{
+    QTemporaryDir dir;
+    RecordStore store(nullptr);
+    ASSERT_TRUE(store.init(QDir(dir.path()).filePath("rec.db"),
+                           QDir(dir.path()).filePath("frames")));
+
+    store.onFrameReported(nullptr, 3001, 1, 1000, 1, QByteArray(4, '\1'));
+    store.onFrameReported(nullptr, 3001, 1, 7000, 2, QByteArray(4, '\2')); // 间隔 6s 触发切段
+    store.onDeviceOffline(3001, 2);
+
+    const auto got = store.query(3001, 1, 0, 0);
+    ASSERT_EQ(got.size(), 2);
+    EXPECT_EQ(got[0].frameCount, 1u);
+    EXPECT_EQ(got[1].frameCount, 1u);
+}
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);

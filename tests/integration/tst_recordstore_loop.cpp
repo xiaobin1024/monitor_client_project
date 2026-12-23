@@ -38,12 +38,47 @@ struct RespFrame {
     Cmd cmd = Cmd::PlaybackSegment;
     quint32 deviceId = 0;
     quint32 seq = 0;
+    std::vector<std::uint8_t> payload;
 };
 
 struct Receiver {
     FrameReassembler reassembler;
     std::vector<RespFrame> frames;
 };
+
+// 统计收到的回放分片片内帧总数。
+int countSegmentFrames(const Receiver* r)
+{
+    int total = 0;
+    for (const auto& rf : r->frames) {
+        if (rf.cmd != Cmd::PlaybackSegment) {
+            continue;
+        }
+        Reader reader(rf.payload.data(), rf.payload.size());
+        PlaybackSegmentPayload seg;
+        if (parsePlaybackSegment(reader, seg)) {
+            total += static_cast<int>(seg.frames.size());
+        }
+    }
+    return total;
+}
+
+// 统计收到的空段数量（recordId=0、片内帧数 0，表示该时间段无录像）。
+int countEmptySegments(const Receiver* r)
+{
+    int n = 0;
+    for (const auto& rf : r->frames) {
+        if (rf.cmd != Cmd::PlaybackSegment) {
+            continue;
+        }
+        Reader reader(rf.payload.data(), rf.payload.size());
+        PlaybackSegmentPayload seg;
+        if (parsePlaybackSegment(reader, seg) && seg.recordId == 0 && seg.frames.empty()) {
+            ++n;
+        }
+    }
+    return n;
+}
 
 Record makeRecord(quint32 id, quint32 dev, quint8 ch, quint64 s, quint64 e, quint32 fc)
 {
@@ -126,6 +161,7 @@ public:
                 rf.cmd = static_cast<Cmd>(f.cmd);
                 rf.deviceId = f.deviceId;
                 rf.seq = f.seq;
+                rf.payload = f.payload;
                 r->frames.push_back(rf);
             }
         });
@@ -201,7 +237,7 @@ TEST(RecordStoreLoop, MultiSegmentIndexed)
     EXPECT_EQ(h.store.query(3001, 1, 0, 0).size(), 3);
 }
 
-// TC-INT-RS-003：回放查询触发内部检索，命中已落片段
+// TC-INT-RS-003：回放查询触发检索，命中片段后分片下发 PlaybackSegment
 TEST(RecordStoreLoop, PlaybackQueryTriggersRetrieval)
 {
     H h;
@@ -210,21 +246,21 @@ TEST(RecordStoreLoop, PlaybackQueryTriggersRetrieval)
     ASSERT_TRUE(h.store.saveSegment(makeRecord(2, 3001, 1, 3000, 4000, 1), makeFrames(1)));
 
     QTcpSocket* c = h.connectClient();
-    h.send(c, Cmd::PlaybackQuery, 3001, 1, 31, {});
+    h.send(c, Cmd::PlaybackQuery, 3001, 1, 31, serializePlaybackQuery(3001, 1, 1000, 4000));
 
-    ASSERT_TRUE(h.waitUntil([&] { return h.playbackCalled; }, 3000));
+    ASSERT_TRUE(h.waitUntil([&] { return countSegmentFrames(h.recv[c]) == 3; }, 3000));
     EXPECT_EQ(h.store.query(3001, 1, 0, 0).size(), 2);
 }
 
-// TC-INT-RS-004：空库回放查询触发槽且不崩溃，检索为空
+// TC-INT-RS-004：空库回放查询回一条空段（recordId=0、片内帧数 0），不崩溃
 TEST(RecordStoreLoop, PlaybackQueryEmptyStore)
 {
     H h;
     ASSERT_TRUE(h.listen());
     QTcpSocket* c = h.connectClient();
-    h.send(c, Cmd::PlaybackQuery, 3001, 1, 32, {});
+    h.send(c, Cmd::PlaybackQuery, 3001, 1, 32, serializePlaybackQuery(3001, 1, 0, 0));
 
-    ASSERT_TRUE(h.waitUntil([&] { return h.playbackCalled; }, 3000));
+    ASSERT_TRUE(h.waitUntil([&] { return countEmptySegments(h.recv[c]) == 1; }, 3000));
     EXPECT_TRUE(h.store.query(3001, 1, 0, 0).isEmpty());
 }
 
@@ -259,18 +295,17 @@ TEST(RecordStoreLoop, FramesReadBackThroughStore)
     EXPECT_EQ(back[2], QByteArray(4, '\2'));
 }
 
-// TC-INT-RS-007：回放请求本批不下发 PlaybackSegment 分段帧
-TEST(RecordStoreLoop, NoSegmentDispatchOnPlaybackQuery)
+// TC-INT-RS-007：回放查询命中片段后下发 PlaybackSegment 分片，片内帧与落盘一致
+TEST(RecordStoreLoop, SegmentDispatchedOnPlaybackQuery)
 {
     H h;
     ASSERT_TRUE(h.listen());
     ASSERT_TRUE(h.store.saveSegment(makeRecord(1, 3001, 1, 1000, 2000, 2), makeFrames(2)));
 
     QTcpSocket* c = h.connectClient();
-    h.send(c, Cmd::PlaybackQuery, 3001, 1, 33, {});
-    QTest::qWait(300);
+    h.send(c, Cmd::PlaybackQuery, 3001, 1, 33, serializePlaybackQuery(3001, 1, 0, 0));
 
-    EXPECT_TRUE(h.recv[c]->frames.empty());
+    ASSERT_TRUE(h.waitUntil([&] { return countSegmentFrames(h.recv[c]) == 2; }, 3000));
 }
 
 // TC-INT-RS-008：未知设备 / 通道回放查询为空

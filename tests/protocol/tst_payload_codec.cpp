@@ -272,3 +272,106 @@ TEST(PayloadCodec, DeviceListTruncated_FailsSafely) {
     std::vector<Device> out;
     EXPECT_FALSE(parseDeviceList(r, out));
 }
+
+// TC-PROTO-PC-014：回放查询载荷往返，设备 / 通道 / 起止时间一致
+TEST(PayloadCodec, PlaybackQueryRoundTrip) {
+    const auto bytes = serializePlaybackQuery(1001, 2, 1734150000000ull, 1734150060000ull);
+    Reader r(bytes.data(), bytes.size());
+    std::uint32_t deviceId = 0;
+    std::uint8_t  channel = 0;
+    std::uint64_t startTs = 0;
+    std::uint64_t endTs = 0;
+    ASSERT_TRUE(parsePlaybackQuery(r, deviceId, channel, startTs, endTs));
+
+    EXPECT_EQ(deviceId, 1001u);
+    EXPECT_EQ(channel, 2u);
+    EXPECT_EQ(startTs, 1734150000000ull);
+    EXPECT_EQ(endTs, 1734150060000ull);
+}
+
+// TC-PROTO-PC-015：回放分片多帧往返，分片头与片内逐帧字节一致
+TEST(PayloadCodec, PlaybackSegmentRoundTrip_MultiFrame) {
+    PlaybackSegmentPayload in;
+    in.recordId = 501;
+    in.deviceId = 1001;
+    in.channel  = 2;
+    in.startTs  = 1734150000000ull;
+    in.endTs    = 1734150060000ull;
+    in.fragmentIndex = 1;
+    in.fragmentCount = 3;
+    in.firstFrameSeq = 42;
+
+    const std::vector<std::uint8_t> j1{0xFF, 0xD8, 0xFF, 0xE0};
+    const std::vector<std::uint8_t> j2{0x00, 0x10, 0x4A, 0x46, 0x49, 0x46};
+    PlaybackSegmentFrame f1;
+    f1.ts = 1734150000111ull; f1.frameSeq = 42; f1.jpeg = j1;
+    PlaybackSegmentFrame f2;
+    f2.ts = 1734150000222ull; f2.frameSeq = 43; f2.jpeg = j2;
+    in.frames.push_back(f1);
+    in.frames.push_back(f2);
+
+    const auto bytes = serializePlaybackSegment(in);
+    Reader r(bytes.data(), bytes.size());
+    PlaybackSegmentPayload out;
+    ASSERT_TRUE(parsePlaybackSegment(r, out));
+
+    EXPECT_EQ(out.recordId, in.recordId);
+    EXPECT_EQ(out.deviceId, in.deviceId);
+    EXPECT_EQ(out.channel, in.channel);
+    EXPECT_EQ(out.startTs, in.startTs);
+    EXPECT_EQ(out.endTs, in.endTs);
+    EXPECT_EQ(out.fragmentIndex, in.fragmentIndex);
+    EXPECT_EQ(out.fragmentCount, in.fragmentCount);
+    EXPECT_EQ(out.firstFrameSeq, in.firstFrameSeq);
+    ASSERT_EQ(out.frames.size(), 2u);
+    EXPECT_EQ(out.frames[0].ts, f1.ts);
+    EXPECT_EQ(out.frames[0].frameSeq, f1.frameSeq);
+    EXPECT_EQ(out.frames[0].jpeg, j1);
+    EXPECT_EQ(out.frames[1].ts, f2.ts);
+    EXPECT_EQ(out.frames[1].frameSeq, f2.frameSeq);
+    EXPECT_EQ(out.frames[1].jpeg, j2);
+}
+
+// TC-PROTO-PC-016：空段往返（无录像），片内帧数为 0
+TEST(PayloadCodec, PlaybackSegmentRoundTrip_Empty) {
+    PlaybackSegmentPayload in;
+    in.recordId = 0;
+    in.deviceId = 1001;
+    in.channel  = 2;
+    in.startTs  = 1734150000000ull;
+    in.endTs    = 1734150060000ull;
+    in.fragmentIndex = 0;
+    in.fragmentCount = 1;
+    in.firstFrameSeq = 0;
+
+    const auto bytes = serializePlaybackSegment(in);
+    Reader r(bytes.data(), bytes.size());
+    PlaybackSegmentPayload out;
+    ASSERT_TRUE(parsePlaybackSegment(r, out));
+
+    EXPECT_EQ(out.recordId, 0u);
+    EXPECT_EQ(out.frames.size(), 0u);
+}
+
+// TC-PROTO-PC-017：分片载荷截断（末帧不完整）解析失败，不越界
+TEST(PayloadCodec, PlaybackSegmentTruncated_FailsSafely) {
+    PlaybackSegmentPayload in;
+    in.recordId = 501;
+    in.deviceId = 1001;
+    in.channel  = 2;
+    in.startTs  = 1734150000000ull;
+    in.endTs    = 1734150060000ull;
+    in.fragmentIndex = 0;
+    in.fragmentCount = 1;
+    in.firstFrameSeq = 1;
+    PlaybackSegmentFrame f;
+    f.ts = 1734150000111ull; f.frameSeq = 1; f.jpeg = {0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10};
+    in.frames.push_back(f);
+
+    const auto full = serializePlaybackSegment(in);
+    ASSERT_GE(full.size(), 10u);
+    const std::vector<std::uint8_t> truncated(full.begin(), full.end() - 5);
+    Reader r(truncated.data(), truncated.size());
+    PlaybackSegmentPayload out;
+    EXPECT_FALSE(parsePlaybackSegment(r, out));
+}

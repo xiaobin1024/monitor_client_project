@@ -475,20 +475,21 @@ TEST(Gateway, UnsubscribeRequestDispatched)
     EXPECT_EQ(h.unsubs[0].seq, 23u);
 }
 
-// TC-INT-GW-017：回放请求分发（时间戳本批占位 0）
+// TC-INT-GW-017：回放请求分发，解析出设备 / 通道 / 起止时间
 TEST(Gateway, PlaybackQueryDispatched)
 {
     H h;
     ASSERT_TRUE(h.listen());
     QTcpSocket* s = h.connectClient();
-    h.send(s, Cmd::PlaybackQuery, 3001, 1, 24, {});
+    h.send(s, Cmd::PlaybackQuery, 3001, 1, 24,
+          serializePlaybackQuery(3001, 1, 1734150000000ull, 1734150060000ull));
 
     ASSERT_TRUE(h.waitUntil([&] { return !h.plays.empty(); }, 3000));
     ASSERT_EQ(h.plays.size(), 1u);
     EXPECT_EQ(h.plays[0].deviceId, 3001u);
     EXPECT_EQ(h.plays[0].channel, 1u);
-    EXPECT_EQ(h.plays[0].startTs, 0);
-    EXPECT_EQ(h.plays[0].endTs, 0);
+    EXPECT_EQ(h.plays[0].startTs, 1734150000000ll);
+    EXPECT_EQ(h.plays[0].endTs, 1734150060000ll);
     EXPECT_EQ(h.plays[0].seq, 24u);
 }
 
