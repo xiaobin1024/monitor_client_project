@@ -1,8 +1,21 @@
 # 查看端：设备目录、宫格预览、回放时间轴、告警列表、配置面板
+set(CMAKE_AUTOMOC ON)
+
+# 网络接入层收发走 Network；Core 供事件循环 / 对象树。Widgets / Multimedia 留面板批次再补。
+find_package(Qt6 REQUIRED COMPONENTS Core Network)
+
 add_executable(monitor_client
     src/main.cpp
+    src/clientsession.cpp
+    include/client/clientsession.h
 )
 
-target_link_libraries(monitor_client PRIVATE monitor_shared)
+target_include_directories(monitor_client PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
 
-# 后续模块开发按需链接：Qt6::Widgets Qt6::Network Qt6::Multimedia
+target_link_libraries(monitor_client PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+)
