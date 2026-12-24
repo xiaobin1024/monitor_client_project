@@ -206,6 +206,18 @@ TEST(PayloadCodec, RegisterAckRoundTrip) {
     EXPECT_EQ(code, static_cast<std::uint8_t>(ResultCode::Ok));
 }
 
+// TC-PROTO-PC-008b：告警确认载荷往返（alarmId + 确认状态）
+TEST(PayloadCodec, AlertAckRoundTrip) {
+    const auto bytes = serializeAlertAck(9001, static_cast<std::uint8_t>(AlertStatus::Acked));
+    Reader r(bytes.data(), bytes.size());
+    std::uint32_t alarmId = 0;
+    std::uint8_t  status = 0;
+    ASSERT_TRUE(parseAlertAck(r, alarmId, status));
+
+    EXPECT_EQ(alarmId, 9001u);
+    EXPECT_EQ(status, static_cast<std::uint8_t>(AlertStatus::Acked));
+}
+
 // TC-PROTO-PC-009：截断载荷解析失败，不抛异常、不越界
 TEST(PayloadCodec, TruncatedPayload_FailsSafely) {
     const auto full = serializeDevice(makeSampleDevice());
