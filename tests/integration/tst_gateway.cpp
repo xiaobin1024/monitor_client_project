@@ -46,7 +46,7 @@ struct ListQueryRec { Session* s; quint32 seq; };
 struct SubRec { Session* s; quint32 deviceId; quint8 channel; quint32 seq; };
 struct PlayRec { Session* s; quint32 deviceId; quint8 channel; qint64 startTs; qint64 endTs; quint32 seq; };
 struct AckRec { Session* s; quint32 alarmId; quint32 seq; };
-struct CfgRec { Session* s; quint32 deviceId; Config c; };
+struct CfgRec { Session* s; quint32 deviceId; Config c; quint32 seq; };
 
 // 测试脚手架：持有 Gateway，连接信号到收集容器，提供主动连接 / 组帧发送 / 条件等待。
 class H : public QObject {
@@ -104,7 +104,9 @@ public:
         connect(&gw, &Gateway::alertAckReceived, this,
                 [&](Session* s, quint32 aid, quint32 seq) { acks.push_back({s, aid, seq}); });
         connect(&gw, &Gateway::configApplyReceived, this,
-                [&](Session* s, quint32 id, const Config& c) { cfgs.push_back({s, id, c}); });
+                [&](Session* s, quint32 id, const Config& c, quint32 seq) {
+                    cfgs.push_back({s, id, c, seq});
+                });
         connect(&gw, &Gateway::sessionClosed, this,
                 [&](Session* s) { closed.push_back(s); });
     }
@@ -521,6 +523,7 @@ TEST(Gateway, ConfigApplyDispatched)
     EXPECT_EQ(h.cfgs[0].deviceId, 3001u);
     EXPECT_EQ(h.cfgs[0].c.fps, 15u);
     EXPECT_EQ(h.cfgs[0].c.enabled, 1u);
+    EXPECT_EQ(h.cfgs[0].seq, 26u);
 }
 
 // TC-INT-GW-020：多设备交替上报互不串号

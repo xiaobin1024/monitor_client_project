@@ -31,6 +31,7 @@ TEST(CommandCode, ClientSideCodes_MatchContract) {
     EXPECT_EQ(static_cast<std::uint16_t>(Cmd::AlertDispatch),    0x0112);
     EXPECT_EQ(static_cast<std::uint16_t>(Cmd::AlertAck),         0x0113);
     EXPECT_EQ(static_cast<std::uint16_t>(Cmd::ConfigApply),      0x0120);
+    EXPECT_EQ(static_cast<std::uint16_t>(Cmd::ConfigAck),       0x0122);
 }
 
 // 同一方向段内编号不重复
@@ -54,6 +55,7 @@ TEST(CommandCode, Codes_AreUnique) {
         static_cast<std::uint16_t>(Cmd::AlertDispatch),
         static_cast<std::uint16_t>(Cmd::AlertAck),
         static_cast<std::uint16_t>(Cmd::ConfigApply),
+        static_cast<std::uint16_t>(Cmd::ConfigAck),
     };
     for (std::size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); ++i) {
         for (std::size_t j = i + 1; j < sizeof(codes) / sizeof(codes[0]); ++j) {

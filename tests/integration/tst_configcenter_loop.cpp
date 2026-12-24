@@ -40,6 +40,8 @@ struct RespPush {
     quint32 deviceId = 0;
     quint32 seq = 0;
     Config  config;
+    std::uint8_t resultCode = 0;
+    std::string  message;
 };
 
 struct Applied {
@@ -137,7 +139,11 @@ public:
                 rf.deviceId = f.deviceId;
                 rf.seq = f.seq;
                 Reader reader(f.payload.data(), f.payload.size());
-                parseConfig(reader, rf.config);
+                if (rf.cmd == Cmd::CmdPush) {
+                    parseConfig(reader, rf.config);
+                } else if (rf.cmd == Cmd::ConfigAck) {
+                    parseAck(reader, rf.resultCode, rf.message);
+                }
                 r->frames.push_back(rf);
             }
         });
@@ -184,6 +190,37 @@ public:
             }
         }
         return false;
+    }
+
+    // 取某连接上最近一条指定命令码的帧（断言辅助）。
+    const RespPush* lastFrame(QTcpSocket* sk, Cmd cmd) const
+    {
+        auto it = recv.constFind(sk);
+        if (it == recv.constEnd()) {
+            return nullptr;
+        }
+        for (auto rit = it.value()->frames.rbegin(); rit != it.value()->frames.rend(); ++rit) {
+            if (rit->cmd == cmd) {
+                return &(*rit);
+            }
+        }
+        return nullptr;
+    }
+
+    // 统计某连接上指定命令码的帧数（断言辅助）。
+    int countFrames(QTcpSocket* sk, Cmd cmd) const
+    {
+        auto it = recv.constFind(sk);
+        if (it == recv.constEnd()) {
+            return 0;
+        }
+        int n = 0;
+        for (const auto& f : it.value()->frames) {
+            if (f.cmd == cmd) {
+                ++n;
+            }
+        }
+        return n;
     }
 };
 
@@ -236,6 +273,11 @@ TEST(ConfigCenter, ApplyPushedAndAckOk)
     bool ok = false;
     ASSERT_TRUE(h.lastApplied(3001, ok));
     EXPECT_TRUE(ok);
+
+    const RespPush* ack = h.lastFrame(cli, Cmd::ConfigAck);
+    ASSERT_NE(ack, nullptr);
+    EXPECT_EQ(ack->seq, 1u); // 回填客户端请求序号
+    EXPECT_EQ(ack->resultCode, static_cast<std::uint8_t>(ResultCode::Ok));
 }
 
 // TC-INT-CC-002：设备回 ACK 失败码，上报失败
@@ -257,6 +299,11 @@ TEST(ConfigCenter, AckFailReportsFailure)
     bool ok = true;
     ASSERT_TRUE(h.lastApplied(3001, ok));
     EXPECT_FALSE(ok);
+
+    const RespPush* ack = h.lastFrame(cli, Cmd::ConfigAck);
+    ASSERT_NE(ack, nullptr);
+    EXPECT_EQ(ack->seq, 1u);
+    EXPECT_EQ(ack->resultCode, static_cast<std::uint8_t>(ResultCode::NoDevice));
 }
 
 // TC-INT-CC-003：设备不在线申请不进重发队列，直接上报失败
@@ -273,6 +320,11 @@ TEST(ConfigCenter, OfflineDeviceNotQueued)
     bool ok = true;
     ASSERT_TRUE(h.lastApplied(3009, ok));
     EXPECT_FALSE(ok);
+
+    const RespPush* ack = h.lastFrame(cli, Cmd::ConfigAck);
+    ASSERT_NE(ack, nullptr);
+    EXPECT_EQ(ack->seq, 1u);
+    EXPECT_EQ(ack->resultCode, static_cast<std::uint8_t>(ResultCode::NoDevice));
 }
 
 // TC-INT-CC-004：超时未 ACK 重发后达上限，上报失败并发 configTimeout
@@ -294,6 +346,11 @@ TEST(ConfigCenter, RetryThenExpire)
     bool ok = true;
     ASSERT_TRUE(h.lastApplied(3001, ok));
     EXPECT_FALSE(ok);
+
+    const RespPush* ack = h.lastFrame(cli, Cmd::ConfigAck);
+    ASSERT_NE(ack, nullptr);
+    EXPECT_EQ(ack->seq, 1u);
+    EXPECT_EQ(ack->resultCode, static_cast<std::uint8_t>(ResultCode::BusyTimeout));
 }
 
 // TC-INT-CC-005：多设备配对隔离，只回 3001 的 ACK，3002 仍待配对
@@ -333,6 +390,10 @@ TEST(ConfigCenter, OfflineRemovesPending)
 
     dev->close();
     ASSERT_TRUE(h.waitUntil([&] { return h.cc.pendingCount(3001) == 0; }, 3000));
+
+    const RespPush* ack = h.lastFrame(cli, Cmd::ConfigAck);
+    ASSERT_NE(ack, nullptr);
+    EXPECT_EQ(ack->resultCode, static_cast<std::uint8_t>(ResultCode::NoDevice));
 }
 
 // TC-INT-CC-007：CmdPush 载荷字段往返一致，无缺字段 / 越界
@@ -376,12 +437,15 @@ TEST(ConfigCenter, DuplicateAckIsNoop)
            serializeAck(static_cast<std::uint8_t>(ResultCode::Ok), "ok"));
     ASSERT_TRUE(h.waitUntil([&] { return h.cc.pendingCount(3001) == 0; }, 3000));
     const int firstCount = static_cast<int>(h.applied.size());
+    const int ackCount = h.countFrames(cli, Cmd::ConfigAck);
+    ASSERT_EQ(ackCount, 1);
 
     // 重复回同一 seq 的 ACK
     h.send(dev, Cmd::CmdAck, 3001, 1, push.seq,
            serializeAck(static_cast<std::uint8_t>(ResultCode::Ok), "ok"));
     QTest::qWait(200);
     EXPECT_EQ(static_cast<int>(h.applied.size()), firstCount);
+    EXPECT_EQ(h.countFrames(cli, Cmd::ConfigAck), ackCount);
 }
 
 int main(int argc, char** argv)

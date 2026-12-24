@@ -37,7 +37,7 @@ TEST(ConfigCenter, ApplyRegistersEntry)
 {
     ConfigCenter cc(nullptr);
 
-    const quint32 seq = cc.applyConfig(3001, makeConfig(3001, 1));
+    const quint32 seq = cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 1));
     ASSERT_GT(seq, 0u);
     EXPECT_EQ(cc.pendingCount(0), 1);
     EXPECT_EQ(cc.pendingCount(3001), 1);
@@ -55,9 +55,9 @@ TEST(ConfigCenter, ApplyRegistersEntry)
 TEST(ConfigCenter, SeqUniqueAndIncremental)
 {
     ConfigCenter cc(nullptr);
-    const quint32 s1 = cc.applyConfig(3001, makeConfig(3001, 1));
-    const quint32 s2 = cc.applyConfig(3001, makeConfig(3001, 2));
-    const quint32 s3 = cc.applyConfig(3002, makeConfig(3002, 1));
+    const quint32 s1 = cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 1));
+    const quint32 s2 = cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 2));
+    const quint32 s3 = cc.applyConfig(nullptr, 0, 3002, makeConfig(3002, 1));
 
     EXPECT_NE(s1, s2);
     EXPECT_NE(s2, s3);
@@ -74,7 +74,7 @@ TEST(ConfigCenter, AckOkDequeuesAndReportsSuccess)
     QObject::connect(&cc, &ConfigCenter::configApplied, &cc,
                      [&](quint32 d, bool ok) { appliedDev = d; appliedOk = ok; });
 
-    const quint32 seq = cc.applyConfig(3001, makeConfig(3001, 1));
+    const quint32 seq = cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 1));
     cc.onAck(seq, static_cast<std::uint8_t>(ResultCode::Ok));
 
     EXPECT_TRUE(appliedOk);
@@ -91,7 +91,7 @@ TEST(ConfigCenter, AckFailDequeuesAndReportsFailure)
     QObject::connect(&cc, &ConfigCenter::configApplied, &cc,
                      [&](quint32 d, bool ok) { appliedDev = d; appliedOk = ok; });
 
-    const quint32 seq = cc.applyConfig(3001, makeConfig(3001, 1));
+    const quint32 seq = cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 1));
     cc.onAck(seq, static_cast<std::uint8_t>(ResultCode::NoDevice));
 
     EXPECT_FALSE(appliedOk);
@@ -111,9 +111,9 @@ TEST(ConfigCenter, AckMissingIsNoop)
 TEST(ConfigCenter, OfflineRemovesDeviceKeepsOthers)
 {
     ConfigCenter cc(nullptr);
-    cc.applyConfig(3001, makeConfig(3001, 1));
-    cc.applyConfig(3001, makeConfig(3001, 2));
-    cc.applyConfig(3002, makeConfig(3002, 1));
+    cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 1));
+    cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 2));
+    cc.applyConfig(nullptr, 0, 3002, makeConfig(3002, 1));
 
     cc.onDeviceOffline(3001, 2);
     EXPECT_EQ(cc.pendingCount(3001), 0);
@@ -126,7 +126,7 @@ TEST(ConfigCenter, NotDueNoRetry)
 {
     ConfigCenter cc(nullptr);
     cc.setTimeout(60000);
-    cc.applyConfig(3001, makeConfig(3001, 1));
+    cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 1));
 
     cc.tickRetry();
     EXPECT_EQ(cc.pendingCount(0), 1);
@@ -138,7 +138,7 @@ TEST(ConfigCenter, DueRetriesKeepsEntry)
     ConfigCenter cc(nullptr);
     cc.setTimeout(1);
     cc.setMaxRetries(3);
-    const quint32 seq = cc.applyConfig(3001, makeConfig(3001, 1));
+    const quint32 seq = cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 1));
     QThread::msleep(2);
 
     cc.tickRetry();
@@ -162,7 +162,7 @@ TEST(ConfigCenter, ExpiredTimesOutAndFails)
     QObject::connect(&cc, &ConfigCenter::configTimeout, &cc,
                      [&](quint32, const Config&) { ++timeoutCount; });
 
-    cc.applyConfig(3001, makeConfig(3001, 1));
+    cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 1));
     QThread::msleep(2);
     cc.tickRetry();
 
@@ -180,7 +180,7 @@ TEST(ConfigCenter, RetryConfigSettable)
     cc.setMaxRetries(2);
     cc.setMaxRetries(-1); // 负值被忽略
 
-    const quint32 seq = cc.applyConfig(3001, makeConfig(3001, 1));
+    const quint32 seq = cc.applyConfig(nullptr, 0, 3001, makeConfig(3001, 1));
     EXPECT_GT(seq, 0u);
     EXPECT_EQ(cc.pendingCount(0), 1);
 }
