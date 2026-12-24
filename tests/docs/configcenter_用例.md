@@ -17,6 +17,7 @@
 | 超时重发 | 单 QTimer 周期扫描；到超时点且未超上限则重发、累加次数、刷新超时时间；不每条挂独立定时器 |
 | 超限判定 | 重发次数达上限仍未 ACK，出队并发 `configTimeout` + `configApplied(false)` |
 | 离线摘除 | 设备离线摘除其全部待配对条目，不补发离线期间配置 |
+| 结果回传 | 成功 / 失败 / 超限 / 离线摘除四个分支，都经 Gateway 向来源客户端会话回 `ConfigAck(0x0122)`，`seq` 回填客户端请求序号，载荷复用 `serializeAck(resultCode, message)`；来源会话已断开则静默丢弃 |
 | 观察信号 | `configApplied(deviceId, ok)` 最终结果；`configTimeout(deviceId, config)` 超限观察通知 |
 
 ## 二、用例清单
@@ -27,7 +28,7 @@
 
 | 用例编号 | 标题 | 前置条件 | 操作步骤 | 预期结果 |
 |---|---|---|---|---|
-| TC-UT-CC-001 | 申请登记配对条目 | 空表 | `applyConfig(3001, cfg)` | 返回 `seq>0`；`pendingCount(0)=1`；条目内 deviceId / Config / retries=0 与入参一致 |
+| TC-UT-CC-001 | 申请登记配对条目 | 空表 | `applyConfig(nullptr, 0, 3001, cfg)` | 返回 `seq>0`；`pendingCount(0)=1`；条目内 deviceId / Config / retries=0 与入参一致 |
 | TC-UT-CC-002 | 序号自增不重复 | 空表 | 连续 `applyConfig` 3 条 | 3 个 `seq` 互不相同、严格递增；`pendingCount=3` |
 | TC-UT-CC-003 | ACK 成功出队 | 表内一条待配对 | `onAck(seq, Ok)` | 条目出队，`pendingCount=0`；触发 `configApplied(3001, true)` |
 | TC-UT-CC-004 | ACK 失败码出队 | 表内一条待配对 | `onAck(seq, NoDevice)` | 条目出队；触发 `configApplied(3001, false)` |
@@ -42,18 +43,18 @@
 
 ### 2.2 集成信号承接与下发回环（TC-INT-CC）
 
-> 前置共性：进程内构造 `Gateway` 监听 `127.0.0.1:0`（系统分配端口），Gateway 信号接线到 ConfigCenter 槽；主动连接 socket 先 `waitForConnected(3000)` 再写帧。配对状态通过 `pendingCount(...)` 观察；下行帧在设备 / 客户端 socket 用 `FrameReassembler` 收包解帧，载荷用 `serializeConfig / parseConfig`、`parseAck` 往返校验。测试侧缩短重发间隔与上限以加快回环。
+> 前置共性：进程内构造 `Gateway` 监听 `127.0.0.1:0`（系统分配端口），Gateway 信号接线到 ConfigCenter 槽；主动连接 socket 先 `waitForConnected(3000)` 再写帧。配对状态通过 `pendingCount(...)` 观察；下行帧在设备 socket 用 `FrameReassembler` 收包解帧，载荷用 `serializeConfig / parseConfig`；发回客户端的 `ConfigAck` 用 `parseAck` 校验结果码与回填 `seq`。测试侧缩短重发间隔与上限以加快回环。
 
 | 用例编号 | 标题 | 前置条件 | 操作步骤 | 预期结果 |
 |---|---|---|---|---|
-| TC-INT-CC-001 | 申请下发并 ACK 成功 | 设备已注册在线，客户端在线 | 客户端发 `ConfigApply(0x0120)`（3001 配置）；设备回 `CmdAck(0x0020, Ok)` | 设备会话收到一条 `CmdPush(0x0121)`，载荷 `parseConfig` 字段一致；最终 `configApplied(3001, true)`；待配对清空 |
-| TC-INT-CC-002 | ACK 失败码上报失败 | 设备在线，待配对一条 | 设备回 `CmdAck(NoDevice)` | `configApplied(3001, false)`；条目出队 |
-| TC-INT-CC-003 | 设备不在线申请不进队列 | 无 3009 设备会话 | 客户端申请配置到 3009 | 不下发 `CmdPush`；不进重发队列，`pendingCount(3009)=0`；`configApplied(3009, false)` |
-| TC-INT-CC-004 | 超时未 ACK 重发后超限 | 设备在线但不回 ACK，缩短间隔 / 上限 | 申请后等待扫描到点 | 到点重发 `CmdPush`，重发次数符合配置；达上限后 `configApplied(false)` + `configTimeout` 触发 |
-| TC-INT-CC-005 | 多设备配对隔离 | 3001、3002 均在线 | 分别申请配置；只回 3001 的 ACK | 3001 记成功、3002 仍待配对；ACK 互不串号 |
-| TC-INT-CC-006 | 离线摘除待配对条目 | 3001 有待配对条目，3002 无 | 断开 3001 设备 | 3001 待配对条目移除，后续扫描不再向其重发；3002 不受影响 |
+| TC-INT-CC-001 | 申请下发并 ACK 成功 | 设备已注册在线，客户端在线 | 客户端发 `ConfigApply(0x0120)`（3001 配置）；设备回 `CmdAck(0x0020, Ok)` | 设备会话收到一条 `CmdPush(0x0121)`，载荷 `parseConfig` 字段一致；最终 `configApplied(3001, true)`；待配对清空；客户端收到一条 `ConfigAck(0x0122)`，`resultCode=Ok`，`seq` 回填客户端请求序号 |
+| TC-INT-CC-002 | ACK 失败码上报失败 | 设备在线，待配对一条 | 设备回 `CmdAck(NoDevice)` | `configApplied(3001, false)`；条目出队；客户端收到 `ConfigAck(NoDevice)`，`seq` 回填请求序号 |
+| TC-INT-CC-003 | 设备不在线申请不进队列 | 无 3009 设备会话 | 客户端申请配置到 3009 | 不下发 `CmdPush`；不进重发队列，`pendingCount(3009)=0`；`configApplied(3009, false)`；客户端收到 `ConfigAck(NoDevice)` |
+| TC-INT-CC-004 | 超时未 ACK 重发后超限 | 设备在线但不回 ACK，缩短间隔 / 上限 | 申请后等待扫描到点 | 到点重发 `CmdPush`，重发次数符合配置；达上限后 `configApplied(false)` + `configTimeout` 触发；客户端收到 `ConfigAck(BusyTimeout)` |
+| TC-INT-CC-005 | 多设备配对隔离 | 3001、3002 均在线 | 分别申请配置；只回 3001 的 ACK | 3001 记成功、3002 仍待配对；ACK 互不串号；仅 3001 来源客户端收到 `ConfigAck(Ok)` |
+| TC-INT-CC-006 | 离线摘除待配对条目 | 3001 有待配对条目，3002 无 | 断开 3001 设备 | 3001 待配对条目移除，后续扫描不再向其重发；3002 不受影响；3001 来源客户端收到 `ConfigAck(NoDevice)` |
 | TC-INT-CC-007 | CmdPush 载荷字段往返一致 | 设备在线 | 申请一条含完整字段的配置（channel/fps/threshold/enabled/name） | 设备收到的 `CmdPush` 载荷经 `parseConfig` 还原，各字段与申请逐条一致，无缺字段 / 越界 |
-| TC-INT-CC-008 | 重复 ACK 同 seq 为空操作 | 条目已被首次 ACK 出队 | 再回一次同 seq 的 `CmdAck` | 第二次不崩溃、不产生新条目、不重复触发结果信号 |
+| TC-INT-CC-008 | 重复 ACK 同 seq 为空操作 | 条目已被首次 ACK 出队 | 再回一次同 seq 的 `CmdAck` | 第二次不崩溃、不产生新条目、不重复触发结果信号；客户端 `ConfigAck` 仅一条、不重复回传 |
 
 ## 三、覆盖边界（本批不计入测试结论）
 
