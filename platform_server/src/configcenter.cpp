@@ -19,12 +19,15 @@ ConfigCenter::ConfigCenter(Gateway* gateway, QObject* parent)
     m_retryTimer->start(static_cast<int>(m_retryIntervalMs));
 }
 
-quint32 ConfigCenter::applyConfig(quint32 deviceId, const monitor::Config& config)
+quint32 ConfigCenter::applyConfig(Session* clientSession, quint32 clientSeq,
+                                  quint32 deviceId, const monitor::Config& config)
 {
     PendingConfig entry;
     entry.seq = m_sequence.next();
     entry.deviceId = deviceId;
     entry.config = config;
+    entry.clientSession = clientSession;
+    entry.clientSeq = clientSeq;
     entry.retries = 0;
     entry.nextRetryTs = QDateTime::currentMSecsSinceEpoch() + m_retryIntervalMs;
 
@@ -39,6 +42,8 @@ quint32 ConfigCenter::applyConfig(quint32 deviceId, const monitor::Config& confi
             QMutexLocker lock(&m_mutex);
             removePending(entry.seq);
         }
+        sendConfigAck(entry, static_cast<std::uint8_t>(monitor::ResultCode::NoDevice),
+                      "device offline");
         emit configApplied(deviceId, false);
         return monitor::SEQ_INVALID;
     }
@@ -60,8 +65,9 @@ void ConfigCenter::onAck(quint32 seq, std::uint8_t resultCode)
         found = true;
     }
     if (found) {
-        emit configApplied(removed.deviceId,
-                           resultCode == static_cast<std::uint8_t>(monitor::ResultCode::Ok));
+        const bool ok = resultCode == static_cast<std::uint8_t>(monitor::ResultCode::Ok);
+        sendConfigAck(removed, resultCode, ok ? "ok" : "device rejected");
+        emit configApplied(removed.deviceId, ok);
     }
 }
 
@@ -104,10 +110,10 @@ bool ConfigCenter::getPending(quint32 seq, monitor::Config& out) const
     return true;
 }
 
-void ConfigCenter::onConfigApplyReceived(Session* /*session*/, quint32 deviceId,
-                                         const monitor::Config& config)
+void ConfigCenter::onConfigApplyReceived(Session* session, quint32 deviceId,
+                                         const monitor::Config& config, quint32 clientSeq)
 {
-    applyConfig(deviceId, config);
+    applyConfig(session, clientSeq, deviceId, config);
 }
 
 void ConfigCenter::onCommandAckReceived(Session* /*session*/, quint32 seq,
@@ -118,18 +124,27 @@ void ConfigCenter::onCommandAckReceived(Session* /*session*/, quint32 seq,
 
 void ConfigCenter::onDeviceOffline(quint32 deviceId, std::uint8_t /*reason*/)
 {
-    QVector<quint32> seqs;
+    QVector<PendingConfig> expired;
     {
         QMutexLocker lock(&m_mutex);
         auto it = m_byDevice.find(deviceId);
         if (it == m_byDevice.end()) {
             return;
         }
-        seqs = it.value();
-        for (quint32 seq : seqs) {
+        for (quint32 seq : it.value()) {
+            auto pit = m_pending.find(seq);
+            if (pit != m_pending.end()) {
+                expired.push_back(pit.value());
+            }
+        }
+        for (quint32 seq : it.value()) {
             m_pending.remove(seq);
         }
         m_byDevice.erase(it);
+    }
+    for (const auto& entry : expired) {
+        sendConfigAck(entry, static_cast<std::uint8_t>(monitor::ResultCode::NoDevice),
+                      "device offline");
     }
 }
 
@@ -170,6 +185,8 @@ void ConfigCenter::tickRetry()
     }
     for (const auto& entry : expired) {
         emit configTimeout(entry.deviceId, entry.config);
+        sendConfigAck(entry, static_cast<std::uint8_t>(monitor::ResultCode::BusyTimeout),
+                      "retry timeout");
         emit configApplied(entry.deviceId, false);
     }
 }
@@ -182,6 +199,17 @@ bool ConfigCenter::sendPush(const PendingConfig& entry)
     const auto payload = monitor::serializeConfig(entry.config);
     return m_gateway->sendToDevice(entry.deviceId, monitor::Cmd::CmdPush, entry.config.channel,
                                   entry.seq, payload);
+}
+
+void ConfigCenter::sendConfigAck(const PendingConfig& entry, std::uint8_t resultCode,
+                                 const std::string& message)
+{
+    if (!m_gateway) {
+        return; // 单元测试桩：跳过实际下发
+    }
+    const auto payload = monitor::serializeAck(resultCode, message);
+    m_gateway->sendToSession(entry.clientSession, monitor::Cmd::ConfigAck, entry.deviceId,
+                             entry.config.channel, entry.clientSeq, payload);
 }
 
 void ConfigCenter::removePending(quint32 seq)

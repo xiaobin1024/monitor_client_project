@@ -32,6 +32,7 @@ enum class Cmd : std::uint16_t {
     FrameDispatch   = 0x0104, // 帧下发
     PlaybackSegment = 0x0111, // 回放片段下发
     AlertDispatch   = 0x0112, // 告警下发
+    ConfigAck       = 0x0122, // 配置下发应答（平台→客户端，seq 回填 0x0120 请求序号）
 };
 
 } // namespace monitor

@@ -219,7 +219,7 @@ void Gateway::onSessionFrame(quint16 cmdRaw, quint32 deviceId, quint8 channel, q
             qWarning("[Gateway] 配置载荷解析失败，丢弃");
             return;
         }
-        emit configApplyReceived(session, config.deviceId, config);
+        emit configApplyReceived(session, config.deviceId, config, seq);
         return;
     }
     default:
