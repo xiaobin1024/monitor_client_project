@@ -317,6 +317,44 @@ add_test(NAME "integration/tst_clientsession"
          WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
 set_tests_properties("integration/tst_clientsession" PROPERTIES TIMEOUT 60)
 
+# ---------- 客户端 ClientProtocol 协议适配层回环测试（编入被测源码，Core/Network/Test） ----------
+add_executable(test_tst_clientprotocol
+    "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_clientprotocol.cpp"
+    "${CMAKE_SOURCE_DIR}/monitor_client/src/clientsession.cpp"
+    "${CMAKE_SOURCE_DIR}/monitor_client/src/clientprotocol.cpp"
+    "${CMAKE_SOURCE_DIR}/monitor_client/include/client/clientsession.h"
+    "${CMAKE_SOURCE_DIR}/monitor_client/include/client/clientprotocol.h"
+)
+
+target_include_directories(test_tst_clientprotocol PRIVATE
+    "${CMAKE_SOURCE_DIR}/monitor_client/include"
+)
+
+target_link_libraries(test_tst_clientprotocol PRIVATE
+    monitor_shared
+    Qt6::Core
+    Qt6::Network
+    Qt6::Test
+    GTest::gtest
+)
+
+set_target_properties(test_tst_clientprotocol PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${TEST_OUTPUT_DIR}"
+    AUTOMOC ON
+)
+
+add_custom_command(TARGET test_tst_clientprotocol POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:test_tst_clientprotocol>
+            "$<TARGET_FILE_DIR:test_tst_clientprotocol>"
+            COMMAND_EXPAND_LISTS
+            VERBATIM)
+
+add_test(NAME "integration/tst_clientprotocol"
+         COMMAND test_tst_clientprotocol
+         WORKING_DIRECTORY "${TEST_OUTPUT_DIR}")
+set_tests_properties("integration/tst_clientprotocol" PROPERTIES TIMEOUT 60)
+
 # ---------- 平台 Gateway 多连接回环测试（编入被测源码，Core/Network/Test） ----------
 add_executable(test_tst_gateway
     "${CMAKE_CURRENT_SOURCE_DIR}/integration/tst_gateway.cpp"
