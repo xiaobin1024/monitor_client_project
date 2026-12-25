@@ -7,7 +7,9 @@ find_package(Qt6 REQUIRED COMPONENTS Core Network)
 add_executable(monitor_client
     src/main.cpp
     src/clientsession.cpp
+    src/clientprotocol.cpp
     include/client/clientsession.h
+    include/client/clientprotocol.h
 )
 
 target_include_directories(monitor_client PRIVATE
